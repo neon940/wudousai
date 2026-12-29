@@ -612,6 +612,28 @@ export function drawCat(
   // 6. Head + Ears + Face + Accessories
   drawCatHead(ctx, appearance, headX, headY, m.headR, pose);
 
+  // Golden Egyptian royal collar (Usekh) when wearing Pharaoh Crown!
+  if (appearance.accessory === 'pharaoh_crown') {
+    ctx.save();
+    ctx.translate(headX - 8, headY + m.headR - 2);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(2, 2, 16, 7, 0.15, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Royal turquoise jewel stripes
+    ctx.fillStyle = '#0284C7';
+    [-6, 2, 10].forEach((jx) => {
+      ctx.beginPath();
+      ctx.arc(jx, 5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
   // Bowtie at neck
   if (appearance.accessory === 'bowtie') {
     ctx.save();
@@ -887,6 +909,33 @@ function drawCatHead(
     pose.state === 'skill' ||
     pose.state === 'ultimate' ||
     pose.state === 'hurt';
+
+  // Pharaoh Nemes headdress drapes behind the head if wearing pharaoh_crown!
+  if (a.accessory === 'pharaoh_crown') {
+    ctx.save();
+    // Classic blue-and-gold striped Egyptian Nemes lappets flanking the head!
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.15, -r * 0.72);
+    ctx.lineTo(-r * 1.55, r * 0.65);
+    ctx.lineTo(-r * 0.78, r * 0.92);
+    ctx.lineTo(-r * 0.65, -r * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Royal lapis-blue stripes on the cloth drape
+    ctx.strokeStyle = '#1D4ED8';
+    ctx.lineWidth = 2.6;
+    [-0.3, 0.05, 0.4].forEach((frac) => {
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.32, r * frac);
+      ctx.lineTo(-r * 0.82, r * (frac + 0.14));
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
 
   // Ears
   drawEar(ctx, a, -r * 0.56, -r * 0.65, -1, airplane);
@@ -1269,6 +1318,34 @@ function drawHeadAccessory(
     ctx.moveTo(-r, -r * 0.55);
     ctx.quadraticCurveTo(-r - 12, -r * 0.55 + wave, -r - 22, -r * 0.35 - wave);
     ctx.stroke();
+    ctx.restore();
+  } else if (a.accessory === 'pharaoh_crown') {
+    // Iconic Egyptian Pharaoh Gold & Lapis Nemes Forehead Band + Golden Cobra Uraeus!
+    ctx.save();
+    // Gold & royal-blue striped brow band
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-r * 1.06, -r * 0.88, r * 2.12, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1D4ED8';
+    ctx.fillRect(-r * 0.95, -r * 0.84, r * 1.9, 3);
+    // Raised Golden Cobra / Solar Disc Uraeus emblem right on the forehead!
+    ctx.fillStyle = '#F59E0B';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.72);
+    ctx.quadraticCurveTo(8, -r * 1.35, 3, -r * 1.48);
+    ctx.quadraticCurveTo(-5, -r * 1.32, 0, -r * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Ruby jewel dot on cobra hood
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath();
+    ctx.arc(3, -r * 1.24, 2.3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   } else if (a.accessory === 'shades') {
     ctx.save();

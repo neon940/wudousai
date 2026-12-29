@@ -200,7 +200,7 @@ interface Fighter {
 interface Projectile {
   id: number;
   owner: 1 | 2;
-  kind: 'hairball' | 'wind_claw' | 'pharaoh_beam' | 'cup' | 'thunder_cloud' | 'lucky_coin' | 'mini_hairball' | 'mini_coin';
+  kind: 'hairball' | 'wind_claw' | 'pharaoh_beam' | 'cup' | 'thunder_cloud' | 'lucky_coin' | 'mini_hairball' | 'mini_coin' | 'pharaoh_coffin';
   x: number;
   y: number;
   z: number;
@@ -294,6 +294,7 @@ interface SpecialVFX {
     | 'lightning_bolt'
     | 'paw_stamp'
     | 'pharaoh_pyramid'
+    | 'sand_pillar'
     | 'cat_bowl'
     | 'lucky_coins'
     | 'impact_star'
@@ -1393,7 +1394,7 @@ export class DuelEngine {
     // Cooldowns & timers (Coder Desk BUFF: +15% faster CD; Sphynx Passive: +20% faster CD when close!)
     const distToFoePre = Math.hypot(f.x - foe.x, (f.z - foe.z) * 1.4);
     let cdRate = this.arena.id === 'coder_desk' ? 1.15 : 1.0;
-    if (f.breed.id === 'sphynx' && distToFoePre < 185) cdRate *= 1.2;
+    if (f.breed.id === 'sphynx' && distToFoePre < 195) cdRate *= 1.2;
     f.cdSkill1 = Math.max(0, f.cdSkill1 - dt * cdRate);
     f.cdSkill2 = Math.max(0, f.cdSkill2 - dt * cdRate);
     f.cdSkill3 = Math.max(0, f.cdSkill3 - dt * cdRate);
@@ -1518,9 +1519,9 @@ export class DuelEngine {
           : f.calicoSoul === 1
             ? '⚫ 三花·黑魂 (移速+17%)'
             : '⚪ 三花·白魂 (招财护盾)';
-    } else if (f.breed.id === 'sphynx' && distToFoe < 185) {
-      staRegen *= 2.0;
-      f.statusTag = '🔥 被动: 量子恒温 回耐x2 CD+20%';
+    } else if (f.breed.id === 'sphynx' && distToFoe < 195) {
+      staRegen *= 1.85;
+      f.statusTag = '👑 被动: 法老神佑 CD+20% 回耐+';
     } else if (f.liquidTimer > 0) {
       f.statusTag = 'cat.state="liquid"';
     } else if (f.overclockCrit) {
@@ -2029,8 +2030,10 @@ export class DuelEngine {
       } else if (f.breed.id === 'cow') {
         f.vx = f.facing * 430; // Balanced nerf from 560
       } else if (f.breed.id === 'sphynx') {
-        f.vx = f.facing * 560;
-        f.liquidTimer = Math.max(f.liquidTimer, 0.45);
+        // Pharaoh Skill 1: 流沙潜行柱 — brief golden sand-dive invulnerability + fast lunge!
+        f.vx = f.facing * 590;
+        f.invulnTimer = Math.max(f.invulnTimer, 0.2);
+        f.liquidTimer = Math.max(f.liquidTimer, 0.35);
       } else if (f.breed.id === 'calico') {
         f.vx = f.facing * 240;
         this.cycleCalicoSoul(f);
@@ -2529,18 +2532,32 @@ export class DuelEngine {
         }
       }
     } else if (id === 'sphynx') {
-      // Expanded Liquid slide launcher
-      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 146 && dz < 80) {
+      // 流沙潜行柱: burst out of golden sand with a towering desert sand geyser!
+      if (!f.actionHitDone && (f.animPhase > 0.42 || (Math.abs(foe.x - f.x) < 125 && dz < 75))) {
         f.actionHitDone = true;
-        this.applyHit(f, foe, {
-          damage: 96,
-          knockX: f.facing * 170,
-          launchY: 460,
-          stun: 0.65,
-          heavy: true,
-          isSkill: true,
-          tag: '丝滑铲飞!',
+        const gx = f.x + f.facing * 55;
+        this.spawnRing(gx, f.z - 14, '#F59E0B', 175);
+        this.vfxList.push({
+          kind: 'sand_pillar',
+          x: gx,
+          y: f.z + 4,
+          facing: f.facing,
+          color: '#F59E0B',
+          life: 0.42,
+          maxLife: 0.42,
         });
+        this.addTrauma(0.58);
+        if (Math.hypot(foe.x - gx, (foe.z - f.z) * 1.2) < 168) {
+          this.applyHit(f, foe, {
+            damage: 89,
+            knockX: f.facing * 185,
+            launchY: 465,
+            stun: 0.67,
+            heavy: true,
+            isSkill: true,
+            tag: '🏜 黄金沙柱冲天!!',
+          });
+        }
       }
     } else if (id === 'calico') {
       // Expanded 招财连环掌!
@@ -2656,7 +2673,7 @@ export class DuelEngine {
         });
       }
     } else if (id === 'sphynx') {
-      if (!f.actionHitDone && f.animPhase > 0.35) {
+      if (!f.actionHitDone && f.animPhase > 0.32) {
         f.actionHitDone = true;
         this.projectiles.push({
           id: this.nextId++,
@@ -2665,15 +2682,15 @@ export class DuelEngine {
           x: f.x + f.facing * 45,
           y: 34,
           z: f.z,
-          vx: f.facing * 860,
+          vx: f.facing * 920,
           vy: 0,
           vz: 0,
-          radius: 44,
-          damage: 92,
-          stun: 1.15,
+          radius: 48,
+          damage: 91,
+          stun: 1.12,
           knockX: f.facing * 85,
           launchY: 0,
-          life: 0.9,
+          life: 0.92,
           grantsBean: true,
           castGroupId: this.nextId++,
           color: '#FACC15',
@@ -2813,23 +2830,32 @@ export class DuelEngine {
         }
       }
     } else if (id === 'sphynx') {
-      // Expanded 热能脉冲环!
-      if (!f.actionHitDone && f.animPhase > 0.3) {
+      // 圣甲虫封印棺: drops a gilded Pharaoh sarcophagus onto opponent's position (amazing setup & 奥义蹭豆!)
+      if (!f.actionHitDone && f.animPhase > 0.28) {
         f.actionHitDone = true;
-        f.stamina = Math.min(f.maxStamina, f.stamina + 35);
-        this.spawnRing(f.x, f.z - 22, '#F43F5E', 230);
-        this.addTrauma(0.56);
-        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.25) < 235) {
-          this.applyHit(f, foe, {
-            damage: 92,
-            knockX: (foe.x >= f.x ? 1 : -1) * 360,
-            launchY: 340,
-            stun: 0.66,
-            heavy: true,
-            isSkill: true,
-            tag: '热能脉冲! +35耐',
-          });
-        }
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'pharaoh_coffin',
+          x: foe.x,
+          y: 150,
+          z: foe.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          radius: 138,
+          damage: 94,
+          stun: 0.85,
+          knockX: f.facing * 170,
+          launchY: 410,
+          life: 0.95,
+          delay: 0.44,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#EAB308',
+          rot: 0,
+        });
+        this.spawnFloat(foe.x, foe.z - 128, '⚱ 法老封印棺锁定! (可接奥义蹭豆)', '#EAB308', 16, true);
       }
     } else if (id === 'calico') {
       // Expanded 大姐头飞币阵 (bigger coins & wide coverage!)
@@ -3112,12 +3138,13 @@ export class DuelEngine {
     if (attacker.tabbySubBuffTimer > 0) {
       atkMult *= 1.16;
     }
-    // Sphynx Passive 【量子恒温】: +8% ATK when close (<185px)!
+    // Pharaoh Cat Passive 【法老神佑】: +12% DMG & +20 stamina against stunned/bitten/pinned targets!
     if (
       attacker.breed.id === 'sphynx' &&
-      Math.hypot(attacker.x - defender.x, (attacker.z - defender.z) * 1.4) < 185
+      (defender.state === 'stun' || defender.state === 'bitten')
     ) {
-      atkMult *= 1.08;
+      atkMult *= 1.12;
+      attacker.stamina = Math.min(attacker.maxStamina, attacker.stamina + 20);
     }
     // Calico Passive 【三色基因轮转】: Orange Soul -> +12% ATK!
     if (attacker.breed.id === 'calico' && attacker.calicoSoul === 0) {
@@ -3395,11 +3422,17 @@ export class DuelEngine {
       const foe = p.owner === 1 ? this.p2 : this.p1;
       const attacker = p.owner === 1 ? this.p1 : this.p2;
 
-      if (p.kind === 'thunder_cloud') {
+      if (p.kind === 'thunder_cloud' || p.kind === 'pharaoh_coffin') {
         p.delay = Math.max(0, (p.delay ?? 0) - dt);
         if (p.delay === 0) {
-          this.spawnRing(p.x, p.z, '#A855F7', 165);
-          sound.glitch();
+          const isCoffin = p.kind === 'pharaoh_coffin';
+          this.spawnRing(p.x, p.z, isCoffin ? '#EAB308' : '#A855F7', 175);
+          if (isCoffin) {
+            sound.gong();
+            this.addTrauma(0.62);
+          } else {
+            sound.glitch();
+          }
           if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < p.radius + 38 && foe.invulnTimer <= 0) {
             this.applyHit(attacker, foe, {
               damage: p.damage,
@@ -3410,8 +3443,12 @@ export class DuelEngine {
               isSkill: true,
               isRangedSkill: true,
               castGroupId: p.castGroupId,
-              tag: '雷云落雷!!',
+              tag: isCoffin ? '⚱ 法老石棺封印砸落!!' : '雷云落雷!!',
             });
+            if (isCoffin && foe.state !== 'knockdown') {
+              foe.state = 'stun';
+              foe.stateTimer = 0.75;
+            }
           }
           this.projectiles.splice(i, 1);
         }
@@ -3782,7 +3819,7 @@ export class DuelEngine {
             this.spawnFloat(
               f.x,
               f.z - 88,
-              f.breed.id === 'sphynx' ? '💧 无毛猫沾水暴走 加速!' : '💧 踩水湿身! 打滑减速 DEBUFF',
+              f.breed.id === 'sphynx' ? '💧 法老猫遇水暴走 加速!' : '💧 踩水湿身! 打滑减速 DEBUFF',
               '#0284C7',
               16,
               true,
@@ -4021,7 +4058,7 @@ export class DuelEngine {
       mainecoon: 'Gravity.push()',
       ragdoll: 'StaticFur.zap()',
       tabby: 'Box.obsess()',
-      sphynx: 'Heat.seek()',
+      sphynx: 'Pharaoh.curse(404)',
       calico: 'Calico.flip()',
     };
     const palette = ['#22D3EE', '#4ADE80', '#FACC15', '#FB7185', '#C084FC'];
@@ -4494,6 +4531,40 @@ export class DuelEngine {
             ctx.roundRect(-34, -9, 68, 18, 9);
             ctx.fill();
             ctx.stroke();
+          } else if (p.kind === 'pharaoh_coffin') {
+            ctx.rotate(-p.rot);
+            // Golden scarab ground seal + descending gilded Egyptian sarcophagus!
+            ctx.fillStyle = 'rgba(234, 179, 8, 0.24)';
+            ctx.strokeStyle = '#FACC15';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.76, p.radius * 0.28, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const dropRatio = Math.max(0, 1 - (p.delay ?? 0) / 0.44);
+            const coffinY = -18 + dropRatio * (p.y - 16);
+            ctx.fillStyle = '#EAB308';
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-22, coffinY - 46);
+            ctx.lineTo(22, coffinY - 46);
+            ctx.lineTo(30, coffinY - 22);
+            ctx.lineTo(18, coffinY + 26);
+            ctx.lineTo(-18, coffinY + 26);
+            ctx.lineTo(-30, coffinY - 22);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Lapis blue stripes across sarcophagus
+            ctx.strokeStyle = '#1D4ED8';
+            ctx.lineWidth = 4;
+            [-26, -10, 6].forEach((sy) => {
+              ctx.beginPath();
+              ctx.moveTo(-18, coffinY + sy);
+              ctx.lineTo(18, coffinY + sy);
+              ctx.stroke();
+            });
           } else if (p.kind === 'thunder_cloud') {
             ctx.rotate(-p.rot);
             // Hovering purple fluffy thundercloud + ground warning target ring!
@@ -4701,6 +4772,30 @@ export class DuelEngine {
           ctx.fill();
           ctx.stroke();
         });
+      } else if (v.kind === 'sand_pillar') {
+        // Towering golden desert sand geyser erupting upward!
+        ctx.translate(v.x, v.y);
+        const h = (1 - progress * 0.25) * 185;
+        const w = 44 + progress * 26;
+        const grad = ctx.createLinearGradient(0, 0, 0, -h);
+        grad.addColorStop(0, 'rgba(217, 119, 6, 0.88)');
+        grad.addColorStop(0.55, 'rgba(250, 204, 21, 0.78)');
+        grad.addColorStop(1, 'rgba(254, 240, 138, 0.15)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.65, 0);
+        ctx.lineTo(-w, -h);
+        ctx.lineTo(w, -h);
+        ctx.lineTo(w * 0.65, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 3;
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.ellipse(0, -30 - k * 48, w * (0.65 + k * 0.12), 11, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       } else if (v.kind === 'pharaoh_pyramid') {
         ctx.translate(v.x, v.y);
         ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';

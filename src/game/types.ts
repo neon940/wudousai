@@ -24,6 +24,7 @@ export type TailStyle = 'fluffy' | 'whip' | 'bobtail' | 'puffed';
 export type AccessoryId =
   | 'none'
   | 'headband'
+  | 'pharaoh_crown'
   | 'shades'
   | 'box_helmet'
   | 'duck'
