@@ -15,6 +15,7 @@ import {
   getBreed,
   getPatch,
   getSummon,
+  PA_MOVE_NAMES,
   PATTERN_OPTIONS,
   QUIRKY_PATCHES,
   randomAppearance,
@@ -28,9 +29,12 @@ import type {
   AiDifficulty,
   ArenaId,
   ArenaSize,
+  BreedId,
   FighterLoadout,
   GameMode,
   MatchConfig,
+  PracticeDummyMode,
+  SummonId,
 } from './game/types';
 
 type Screen = 'lobby' | 'battle';
@@ -291,6 +295,7 @@ function renderLobby(): void {
         <div class="header-controls">
           <div class="seg-group" aria-label="对战模式">
             <button class="seg-btn ${state.mode === 'ai' ? 'active' : ''}" data-mode="ai">单人打 AI</button>
+            <button class="seg-btn ${state.mode === 'practice' ? 'active' : ''}" data-mode="practice">🥋 练习场</button>
             <button class="seg-btn ${state.mode === 'pvp' ? 'active' : ''}" data-mode="pvp">本地双人 PK</button>
             <button class="seg-btn ${state.mode === 'online' ? 'active' : ''}" data-mode="online">🌐 好友联机</button>
           </div>
@@ -323,7 +328,9 @@ function renderLobby(): void {
                       state.selfReady ? '#16a34a' : 'var(--p2)'
                     };">${state.selfReady ? '✅ 已准备（等房主开战）' : '✋ 准备就绪'}</button>`
                   : ''
-              : '<button id="btn-start-fight" class="start-fight-btn">⚔ 开战！(60s BO3)</button>'
+              : state.mode === 'practice'
+                ? '<button id="btn-start-fight" class="start-fight-btn" style="background:var(--teal);">🥋 进入练习场 (无限练招)</button>'
+                : '<button id="btn-start-fight" class="start-fight-btn">⚔ 开战！(60s BO3)</button>'
           }
         </div>
       </header>
@@ -1142,6 +1149,36 @@ function renderBattle(): void {
       </div>
 
       <div id="battle-env-bar" class="battle-env-bar"></div>
+      ${
+        state.mode === 'practice'
+          ? `
+        <div id="practice-bar" class="practice-bar">
+          <div class="practice-controls">
+            <select id="sel-prac-breed" class="mini-btn" title="场内实时切换猫咪">
+              ${BREEDS.map(
+                (b) => `<option value="${b.id}" ${state.p1.breedId === b.id ? 'selected' : ''}>🐾 换猫: ${b.name}</option>`,
+              ).join('')}
+            </select>
+            <select id="sel-prac-summon" class="mini-btn" title="场内实时切换通灵兽">
+              ${SUMMONS.map(
+                (s) => `<option value="${s.id}" ${state.p1.summonId === s.id ? 'selected' : ''}>⚡ 通灵: ${s.shortName}</option>`,
+              ).join('')}
+            </select>
+            <select id="sel-prac-dummy" class="mini-btn" title="切换木桩行为">
+              <option value="stand" selected>🪵 站桩木桩</option>
+              <option value="sub">📦 4连自动替身</option>
+              <option value="fight">⚔ 实战陪练</option>
+            </select>
+            <button id="btn-prac-nocd" class="mini-btn prac-on">⚡ 无CD:开</button>
+            <button id="btn-prac-chakra" class="mini-btn" style="background:#fef08a;">🔥 满4豆</button>
+            <button id="btn-prac-reset" class="mini-btn">🔄 复位</button>
+            <span id="prac-combo-stat" class="prac-stat-pill">连招统计: 0连 · 0伤</span>
+          </div>
+          <div id="prac-movelist" class="prac-movelist"></div>
+        </div>
+      `
+          : ''
+      }
 
       <div class="arena-stage-wrap">
         <canvas id="duel-canvas" class="arena-canvas"></canvas>
@@ -1348,6 +1385,46 @@ function renderBattle(): void {
     };
   }
 
+  // Training Dojo live controls!
+  const pracBreedSel = document.getElementById('sel-prac-breed') as HTMLSelectElement | null;
+  if (pracBreedSel) {
+    pracBreedSel.onchange = () => {
+      const bid = pracBreedSel.value as BreedId;
+      const b = getBreed(bid);
+      state.p1.breedId = b.id;
+      state.p1.appearance = cloneAppearance(b.defaultAppearance);
+      state.p1.customName = b.title;
+      duelEngine?.practiceSwitchP1Breed(bid);
+    };
+  }
+  const pracSummonSel = document.getElementById('sel-prac-summon') as HTMLSelectElement | null;
+  if (pracSummonSel) {
+    pracSummonSel.onchange = () => {
+      const sid = pracSummonSel.value as SummonId;
+      state.p1.summonId = sid;
+      duelEngine?.practiceSwitchP1Summon(sid);
+    };
+  }
+  const pracDummySel = document.getElementById('sel-prac-dummy') as HTMLSelectElement | null;
+  if (pracDummySel) {
+    pracDummySel.onchange = () => {
+      duelEngine?.setPracticeDummyMode(pracDummySel.value as PracticeDummyMode);
+    };
+  }
+  document.getElementById('btn-prac-nocd')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const nextOn = !btn.classList.contains('prac-on');
+    btn.classList.toggle('prac-on', nextOn);
+    btn.textContent = nextOn ? '⚡ 无CD:开' : '⏱ 真实CD';
+    duelEngine?.setPracticeNoCd(nextOn);
+  });
+  document.getElementById('btn-prac-chakra')?.addEventListener('click', () => {
+    duelEngine?.practiceFillChakra();
+  });
+  document.getElementById('btn-prac-reset')?.addEventListener('click', () => {
+    duelEngine?.practiceResetPositions();
+  });
+
   document.getElementById('btn-mute')?.addEventListener('click', (e) => {
     sound.muted = !sound.muted;
     (e.currentTarget as HTMLButtonElement).textContent = sound.muted ? '🔇 已静音' : '🔊 音效开';
@@ -1475,14 +1552,30 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     if (el) el.style.width = `${Math.max(0, Math.min(100, pct))}%`;
   };
 
-  // Timer & Round
+  // Timer & Round (shows ∞ in Training Dojo!)
+  const isPractice = Boolean(snap.practice);
   const timerEl = document.getElementById('hud-timer');
   if (timerEl) {
-    timerEl.textContent = String(snap.timer);
-    timerEl.classList.toggle('urgent', snap.timer <= 10);
+    timerEl.textContent = isPractice ? '∞' : String(snap.timer);
+    timerEl.classList.toggle('urgent', !isPractice && snap.timer <= 10);
   }
-  set('hud-round', `第 ${snap.round} 回合 · BO3`);
+  set('hud-round', isPractice ? '🥋 练习场 · 无限练招' : `第 ${snap.round} 回合 · BO3`);
   set('hud-arena', snap.arena.name);
+
+  if (snap.practice) {
+    const statEl = document.getElementById('prac-combo-stat');
+    if (statEl) {
+      const dmg = snap.practice.comboDamage > 0 ? snap.practice.comboDamage : snap.practice.lastComboDamage;
+      const hits = snap.practice.comboDamage > 0 ? Math.max(snap.p1.comboCount, snap.practice.lastComboHits) : snap.practice.lastComboHits;
+      statEl.textContent = `连招: ${hits}连 · 总伤 ${dmg}`;
+    }
+    const moveEl = document.getElementById('prac-movelist');
+    if (moveEl && moveEl.dataset.breedId !== snap.p1.breed.id) {
+      moveEl.dataset.breedId = snap.p1.breed.id;
+      const moves = PA_MOVE_NAMES[snap.p1.breed.id] ?? ['1A', '2A', '3A', '4A', '5A'];
+      moveEl.innerHTML = `<strong>5A专属体术：</strong>${moves.join(' → ')} &nbsp;|&nbsp; <strong>⭐被动·${snap.p1.breed.passiveName}：</strong>${snap.p1.breed.passiveDesc}`;
+    }
+  }
 
   const envBar = document.getElementById('battle-env-bar');
   if (envBar && envBar.dataset.arenaId !== snap.arena.id) {

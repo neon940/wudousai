@@ -22,11 +22,13 @@ import type { RemoteInputPacket } from './net';
 import { sound } from './sound';
 import type {
   ArenaSpec,
+  BreedId,
   BreedSpec,
   CatAppearance,
   FighterLoadout,
   MatchConfig,
   PatchSpec,
+  PracticeDummyMode,
   SummonId,
   SummonSpec,
 } from './types';
@@ -95,6 +97,13 @@ export interface BattleHUDSnapshot {
   usedBreedsP1: string[];
   usedBreedsP2: string[];
   winner: 0 | 1 | 2 | null; // 0 draw, 1 p1, 2 p2
+  practice?: {
+    noCd: boolean;
+    dummyMode: PracticeDummyMode;
+    comboDamage: number;
+    lastComboDamage: number;
+    lastComboHits: number;
+  };
 }
 
 interface Fighter {
@@ -372,6 +381,13 @@ export class DuelEngine {
   private usedBreedsP2: string[] = [];
   private grantedCastGroups = new Set<number>();
 
+  // Training Dojo state (mode === 'practice')
+  private practiceNoCd = true;
+  private practiceDummyMode: PracticeDummyMode = 'stand';
+  private practiceIdleHealTimer = 0;
+  private practiceLastComboDmg = 0;
+  private practiceLastComboHits = 0;
+
   constructor(
     canvas: HTMLCanvasElement,
     config: MatchConfig,
@@ -530,10 +546,11 @@ export class DuelEngine {
   private startRound(roundNum: number): void {
     this.round = roundNum;
     this.roundTimer = ROUND_TIME;
-    this.phase = 'intro';
-    this.phaseTimer = 1.45;
-    this.bannerText = `第 ${roundNum} 回合`;
-    this.bannerSub = `${this.arena.name} · 准备开战！`;
+    const isPractice = this.config.mode === 'practice';
+    this.phase = isPractice ? 'fighting' : 'intro';
+    this.phaseTimer = isPractice ? 0 : 1.45;
+    this.bannerText = isPractice ? '' : `第 ${roundNum} 回合`;
+    this.bannerSub = isPractice ? '' : `${this.arena.name} · 准备开战！`;
 
     this.projectiles = [];
     this.summons = [];
@@ -546,6 +563,10 @@ export class DuelEngine {
 
     this.resetFighterForRound(this.p1);
     this.resetFighterForRound(this.p2);
+    if (isPractice) {
+      this.p1.chakra = MAX_CHAKRA;
+      this.p1.cdSummon = 0;
+    }
     sound.gong();
     this.emitHUD();
   }
@@ -668,6 +689,103 @@ export class DuelEngine {
 
   public setAiDifficulty(diff: MatchConfig['aiDifficulty']): void {
     this.config.aiDifficulty = diff;
+  }
+
+  // ==================== TRAINING DOJO LIVE CONTROLS ====================
+  public setPracticeNoCd(enabled: boolean): void {
+    this.practiceNoCd = enabled;
+    if (enabled) {
+      this.p1.cdSkill1 = 0;
+      this.p1.cdSkill2 = 0;
+      this.p1.cdSkill3 = 0;
+      this.p1.cdSummon = 0;
+      this.p1.cdSub = 0;
+      this.p1.cdGum = 0;
+      this.p1.cdDash = 0;
+      this.p1.stamina = this.p1.maxStamina;
+    }
+    this.emitHUD();
+  }
+
+  public setPracticeDummyMode(mode: PracticeDummyMode): void {
+    this.practiceDummyMode = mode;
+    this.spawnFloat(
+      this.p2.x,
+      this.p2.z - 98,
+      mode === 'stand' ? '🪵 木桩：站桩靶子' : mode === 'sub' ? '📦 木桩：4连自动替身' : '⚔ 木桩：实战陪练',
+      '#38BDF8',
+      17,
+      true,
+    );
+    this.emitHUD();
+  }
+
+  public practiceFillChakra(): void {
+    this.p1.chakra = MAX_CHAKRA;
+    this.p1.stamina = this.p1.maxStamina;
+    this.p1.hp = this.p1.maxHp;
+    this.p1.cdSkill1 = 0;
+    this.p1.cdSkill2 = 0;
+    this.p1.cdSkill3 = 0;
+    this.p1.cdSummon = 0;
+    this.p1.cdSub = 0;
+    this.p1.cdGum = 0;
+    sound.uiClick(780);
+    this.spawnRing(this.p1.x, this.p1.z - 25, '#FACC15', 110);
+    this.spawnFloat(this.p1.x, this.p1.z - 102, '🔥 4豆已满 · 全技能刷新!', '#FACC15', 18, true);
+    this.emitHUD();
+  }
+
+  public practiceResetPositions(): void {
+    this.projectiles = [];
+    this.summons = [];
+    this.resetFighterForRound(this.p1);
+    this.resetFighterForRound(this.p2);
+    this.p1.chakra = MAX_CHAKRA;
+    this.p1.cdSummon = 0;
+    this.p2.cdSummon = 2.0;
+    this.practiceLastComboDmg = 0;
+    this.practiceLastComboHits = 0;
+    this.spawnFloat(STAGE_W / 2, 210, '🔄 练习场复位完成!', '#22C55E', 18, true);
+    this.emitHUD();
+  }
+
+  public practiceSwitchP1Breed(breedId: BreedId): void {
+    const b = getBreed(breedId);
+    const nextLoadout: FighterLoadout = {
+      breedId: b.id,
+      patchId: this.p1.loadout.patchId,
+      summonId: this.p1.loadout.summonId,
+      appearance: { ...b.defaultAppearance },
+      customName: b.title,
+    };
+    const oldX = this.p1.x;
+    const oldZ = this.p1.z;
+    const oldFacing = this.p1.facing;
+    this.config.p1 = nextLoadout;
+    this.p1 = this.createFighter(1, nextLoadout);
+    this.p1.x = oldX;
+    this.p1.z = oldZ;
+    this.p1.facing = oldFacing;
+    this.p1.chakra = MAX_CHAKRA;
+    this.p1.cdSummon = 0;
+    sound.substitute();
+    this.spawnSmoke(this.p1.x, this.p1.z - 24, 9);
+    this.spawnFloat(this.p1.x, this.p1.z - 102, `🐾 切换角色：${b.name}!`, '#F59E0B', 19, true);
+    this.emitHUD();
+  }
+
+  public practiceSwitchP1Summon(summonId: SummonId): void {
+    const s = getSummon(summonId);
+    this.p1.loadout.summonId = s.id;
+    this.config.p1.summonId = s.id;
+    this.p1.summon = s;
+    this.p1.cdSummon = 0;
+    if (s.id === 'dog_bite') sound.dogBark();
+    else if (s.id === 'dayun_truck') sound.truckHorn();
+    else sound.uiClick(640);
+    this.spawnFloat(this.p1.x, this.p1.z - 102, `⚡ 切换通灵：${s.name}!`, s.accent, 18, true);
+    this.emitHUD();
   }
 
   /** Headless AI-vs-AI tick for automated round-robin balance testing. */
@@ -943,7 +1061,7 @@ export class DuelEngine {
   }
 
   private readP1Input(): PlayerInput {
-    const solo = this.config.mode === 'ai';
+    const solo = this.config.mode === 'ai' || this.config.mode === 'practice';
     return {
       up: this.keys.has('KeyW') || (solo && this.keys.has('ArrowUp')) || this.joyZ < -0.22,
       down: this.keys.has('KeyS') || (solo && this.keys.has('ArrowDown')) || this.joyZ > 0.22,
@@ -1076,8 +1194,13 @@ export class DuelEngine {
     }
 
     // Active fighting!
-    this.roundTimer = Math.max(0, this.roundTimer - dt);
-    sound.setBgmUrgent(this.roundTimer <= 15);
+    const isPractice = this.config.mode === 'practice';
+    if (!isPractice) {
+      this.roundTimer = Math.max(0, this.roundTimer - dt);
+      sound.setBgmUrgent(this.roundTimer <= 15);
+    } else {
+      sound.setBgmUrgent(false);
+    }
 
     const p1In = this.readP1Input();
     const p2In =
@@ -1085,7 +1208,9 @@ export class DuelEngine {
         ? this.readRemoteP2Input()
         : this.config.mode === 'pvp'
           ? this.readP2Input()
-          : this.computeAIInput(this.p2, this.p1, dt);
+          : isPractice
+            ? this.computePracticeDummyInput(this.p2, this.p1, dt)
+            : this.computeAIInput(this.p2, this.p1, dt);
 
     this.updateFighter(this.p1, this.p2, p1In, dt);
     this.updateFighter(this.p2, this.p1, p2In, dt);
@@ -1097,8 +1222,10 @@ export class DuelEngine {
     this.updateVfx(dt);
     this.updateFloats(dt);
 
-    // Check KO or Timeout
-    if (this.p1.hp <= 0 || this.p2.hp <= 0 || this.roundTimer <= 0) {
+    if (isPractice) {
+      this.updatePracticeRules(dt);
+    } else if (this.p1.hp <= 0 || this.p2.hp <= 0 || this.roundTimer <= 0) {
+      // Check KO or Timeout in real matches
       this.finishRound();
     }
 
@@ -1109,6 +1236,71 @@ export class DuelEngine {
       this.hudAcc = 0;
       this.emitHUD();
     }
+  }
+
+  private updatePracticeRules(dt: number): void {
+    // Keep dummy & player alive in Training Dojo!
+    if (this.p2.hp < 1) this.p2.hp = 1;
+    if (this.p1.hp < this.p1.maxHp * 0.25) {
+      this.p1.hp = this.p1.maxHp;
+      this.spawnFloat(this.p1.x, this.p1.z - 96, '💚 练习场自动满血!', '#22C55E', 15);
+    }
+
+    // Track current combo damage cleanly
+    if (this.p2.comboTakenDamage > 0) {
+      this.practiceLastComboDmg = this.p2.comboTakenDamage;
+      this.practiceLastComboHits = Math.max(this.p1.comboLanded, this.p2.comboTakenHits);
+      this.practiceIdleHealTimer = 0;
+    } else if (this.p2.hp < this.p2.maxHp && this.p2.state !== 'hurt' && this.p2.state !== 'bitten' && this.p2.state !== 'stun') {
+      this.practiceIdleHealTimer += dt;
+      if (this.practiceIdleHealTimer >= 2.2) {
+        this.practiceIdleHealTimer = 0;
+        this.p2.hp = this.p2.maxHp;
+        this.p2.trailHp = this.p2.maxHp;
+        this.spawnFloat(this.p2.x, this.p2.z - 96, '🔄 木桩满血复位', '#4ADE80', 15);
+      }
+    }
+
+    // Ultra-fast skill CDs & full stamina when No-CD training toggle is enabled!
+    if (this.practiceNoCd) {
+      this.p1.cdSkill1 = Math.min(this.p1.cdSkill1, 0.35);
+      this.p1.cdSkill2 = Math.min(this.p1.cdSkill2, 0.35);
+      this.p1.cdSkill3 = Math.min(this.p1.cdSkill3, 0.35);
+      this.p1.cdSummon = Math.min(this.p1.cdSummon, 0.8);
+      this.p1.cdSub = Math.min(this.p1.cdSub, 0.8);
+      this.p1.cdGum = Math.min(this.p1.cdGum, 0.8);
+      this.p1.cdDash = Math.min(this.p1.cdDash, 0.35);
+      this.p1.stamina = Math.min(this.p1.maxStamina, this.p1.stamina + dt * 60);
+    }
+  }
+
+  private computePracticeDummyInput(dummy: Fighter, foe: Fighter, dt: number): PlayerInput {
+    const empty: PlayerInput = {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      attack: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
+      sub: false,
+      summon: false,
+      ult: false,
+      gum: false,
+      dash: false,
+    };
+    if (this.practiceDummyMode === 'fight') {
+      return this.computeAIInput(dummy, foe, dt);
+    }
+    if (this.practiceDummyMode === 'sub') {
+      // Auto-substitute after 4 hits or dog bite so player can practice baiting/tracking substitution!
+      if ((dummy.comboTakenHits >= 4 || dummy.state === 'bitten') && dummy.cdSub <= 0) {
+        dummy.chakra = Math.max(dummy.chakra, SUB_CHAKRA_COST);
+        empty.sub = true;
+      }
+    }
+    return empty;
   }
 
   private finishRound(): void {
@@ -2947,7 +3139,7 @@ export class DuelEngine {
       this.spawnFloat(defender.x, defender.z - 118, '🛡 九层肥膘减伤 -15%', '#D97706', 14, true);
     }
 
-    defender.hp = Math.max(0, defender.hp - dmg);
+    defender.hp = Math.max(this.config.mode === 'practice' ? 1 : 0, defender.hp - dmg);
     defender.hitFlash = 1;
     defender.scaleX = 0.8;
     defender.scaleY = 1.24;
@@ -4093,7 +4285,11 @@ export class DuelEngine {
           ctx.fillStyle = '#FFFFFF';
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(f.id === 1 ? 'P1' : this.config.mode === 'ai' ? 'AI' : 'P2', f.x, tagY + 1);
+          ctx.fillText(
+            f.id === 1 ? 'P1' : this.config.mode === 'practice' ? '木桩' : this.config.mode === 'ai' ? 'AI' : 'P2',
+            f.x,
+            tagY + 1,
+          );
           ctx.restore();
         },
       });
@@ -4473,6 +4669,16 @@ export class DuelEngine {
       usedBreedsP1: [...this.usedBreedsP1],
       usedBreedsP2: [...this.usedBreedsP2],
       winner: this.winner,
+      practice:
+        this.config.mode === 'practice'
+          ? {
+              noCd: this.practiceNoCd,
+              dummyMode: this.practiceDummyMode,
+              comboDamage: this.p2.comboTakenDamage,
+              lastComboDamage: this.practiceLastComboDmg,
+              lastComboHits: this.practiceLastComboHits,
+            }
+          : undefined,
     };
   }
 

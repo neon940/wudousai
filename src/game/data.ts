@@ -655,6 +655,16 @@ export const EYE_SWATCHES = [
   '#111827',
 ];
 
+export const PA_MOVE_NAMES: Record<string, [string, string, string, string, string]> = {
+  orange: ['1A肥掌', '2A肚腩顶', '3A坐地震', '4A橘球滚', '5A霸体大坐'],
+  cow: ['1A快爪', '2A乱抓三连', '3A疯转陀螺', '4A瞬步绕背', '5A午夜下劈'],
+  mainecoon: ['1A长手重爪', '2A反手裂空', '3A巨尾砸地', '4A雄狮冲肩', '5A百兽三爪'],
+  ragdoll: ['1A仙女拍', '2A静电双爪', '3A芭蕾转圈', '4A甩尾小毛球', '5A静电推掌'],
+  tabby: ['1A咏春直拳', '2A双爪X斩', '3A神龙扫尾', '4A兔子蹬鹰', '5A烈焰飞踹'],
+  sphynx: ['1A滑溜耳光', '2A液态扫腿', '3A蛇形滑铲', '4A金眼闪击', '5A法老金刃'],
+  calico: ['1A正手耳光', '2A傲娇反扇', '3A招财狂拍', '4A招财小铜钱', '5A空翻爆金币'],
+};
+
 export function getBreed(id: string): BreedSpec {
   return BREEDS.find((b) => b.id === id) ?? BREEDS[0];
 }

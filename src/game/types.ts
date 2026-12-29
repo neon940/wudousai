@@ -112,7 +112,8 @@ export interface ArenaSpec {
 }
 
 export type ArenaSize = 'small' | 'normal' | 'large';
-export type GameMode = 'ai' | 'pvp' | 'online';
+export type GameMode = 'ai' | 'practice' | 'pvp' | 'online';
+export type PracticeDummyMode = 'stand' | 'sub' | 'fight';
 export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'insane';
 
 export interface FighterLoadout {

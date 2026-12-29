@@ -1486,6 +1486,53 @@ kbd {
   color: #166534;
 }
 
+/* ==================== TRAINING DOJO BAR ==================== */
+.practice-bar {
+  background: #ecfeff;
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--shadow-sm);
+  border-radius: 10px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.practice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.practice-controls .mini-btn.prac-on {
+  background: #14b8a6;
+  color: #fff;
+}
+
+.prac-stat-pill {
+  margin-left: auto;
+  background: var(--ink);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 900;
+  padding: 3px 10px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.prac-movelist {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px dashed #0d9488;
+  border-radius: 7px;
+  padding: 3px 8px;
+  line-height: 1.4;
+}
+
 .portrait-tip {
   display: none;
   background: var(--ink);
@@ -1857,6 +1904,39 @@ body.landscape-lock {
   display: none;
 }
 
+#app.landscape-root .practice-bar {
+  padding: 2px 6px;
+  margin-bottom: 2px;
+  gap: 2px;
+  border-width: 1.5px;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+#app.landscape-root .practice-controls {
+  gap: 4px;
+}
+
+#app.landscape-root .practice-controls .mini-btn {
+  padding: 1px 5px;
+  font-size: 10px;
+  border-width: 1.5px;
+  box-shadow: none;
+}
+
+#app.landscape-root .prac-stat-pill {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+#app.landscape-root .prac-movelist {
+  font-size: 10px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #app.landscape-root .battle-dock {
   position: absolute;
   top: 52px;
@@ -1869,6 +1949,10 @@ body.landscape-lock {
   border-radius: 8px;
   box-shadow: none;
   z-index: 8;
+}
+
+#app.landscape-root .battle-shell:has(.practice-bar) .battle-dock {
+  top: 96px;
 }
 
 #app.landscape-root .dock-tools {
