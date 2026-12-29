@@ -154,6 +154,7 @@ interface Fighter {
   invulnTimer: number;
   superArmorTimer: number;
   hitFlash: number;
+  hitJitter: number; // Real-time recoil vibration during hit-stop!
   scaleX: number;
   scaleY: number;
 
@@ -257,8 +258,9 @@ interface Particle {
   color: string;
   life: number;
   maxLife: number;
-  kind: 'spark' | 'smoke' | 'ring' | 'slash' | 'fur' | 'decoy';
+  kind: 'spark' | 'smoke' | 'ring' | 'slash' | 'fur' | 'decoy' | 'code_burst';
   angle?: number;
+  text?: string;
 }
 
 interface FloatingText {
@@ -294,6 +296,7 @@ interface SpecialVFX {
     | 'pharaoh_pyramid'
     | 'cat_bowl'
     | 'lucky_coins'
+    | 'impact_star'
     | 'afterimage';
   x: number;
   y: number;
@@ -360,8 +363,10 @@ export class DuelEngine {
   private winner: 0 | 1 | 2 | null = null;
 
   private time = 0;
+  private realTime = 0;
   private hitStopTimer = 0;
   private trauma = 0;
+  private hitZoom = 0; // Subtle impact camera punch zoom (0..0.075), decays in real time!
   public shakeEnabled = true;
   public paused = false;
 
@@ -507,6 +512,7 @@ export class DuelEngine {
       invulnTimer: 0,
       superArmorTimer: 0,
       hitFlash: 0,
+      hitJitter: 0,
       scaleX: 1,
       scaleY: 1,
       comboTakenHits: 0,
@@ -604,6 +610,7 @@ export class DuelEngine {
     f.invulnTimer = 0;
     f.superArmorTimer = 0;
     f.hitFlash = 0;
+    f.hitJitter = 0;
     f.comboTakenHits = 0;
     f.comboTakenDamage = 0;
     f.comboLanded = 0;
@@ -848,6 +855,7 @@ export class DuelEngine {
       scaleY: Number(f.scaleY.toFixed(2)),
       liquidTimer: f.liquidTimer,
       hitFlash: Number(f.hitFlash.toFixed(2)),
+      hitJitter: Number(f.hitJitter.toFixed(2)),
       superArmorTimer: f.superArmorTimer,
       invulnTimer: f.invulnTimer,
       overclockCrit: f.overclockCrit,
@@ -1114,8 +1122,12 @@ export class DuelEngine {
       return;
     }
 
-    // Trauma decays in real time even during hit-stop!
-    this.trauma = Math.max(0, this.trauma - 2.3 * dt);
+    // Trauma, camera punch zoom & hit recoil vibration decay in REAL TIME even during hit-stop!
+    this.realTime += dt;
+    this.trauma = Math.max(0, this.trauma - 2.2 * dt);
+    this.hitZoom = Math.max(0, this.hitZoom - 0.42 * dt);
+    this.p1.hitJitter = Math.max(0, this.p1.hitJitter - 4.8 * dt);
+    this.p2.hitJitter = Math.max(0, this.p2.hitJitter - 4.8 * dt);
 
     // Host broadcasts authoritative state frames to Guest at ~30Hz!
     if (this.config.netRole === 'host' && this.onSyncFrame) {
@@ -2292,21 +2304,21 @@ export class DuelEngine {
       return;
     }
 
-    // Per-cat bespoke hitboxes!
+    // Per-cat bespoke hitboxes (generous 2.5D X & Z feel!)
     const isSpinAoe =
       (step === 3 && (bid === 'tabby' || bid === 'cow' || bid === 'ragdoll' || bid === 'orange')) ||
       (step === 5 && (bid === 'orange' || bid === 'ragdoll'));
     const range =
       (bid === 'sphynx' && step === 4
-        ? 148
+        ? 182
         : isSpinAoe
-          ? 122
+          ? 148
           : step === 5
-            ? 114
-            : 98) + reachBoost;
-    const hitZ = isSpinAoe ? 66 : 52;
-    const hitY = step >= 4 ? 115 : 85;
-    const minDx = isSpinAoe ? -82 : -26;
+            ? 134
+            : 118) + reachBoost;
+    const hitZ = isSpinAoe ? 86 : 68;
+    const hitY = step >= 4 ? 140 : 108;
+    const minDx = isSpinAoe ? -98 : -32;
 
     if (!(dx > minDx && dx < range && dz < hitZ && dy < hitY)) return;
 
@@ -2420,17 +2432,17 @@ export class DuelEngine {
   private runSkill1Logic(f: Fighter, foe: Fighter, dx: number, dz: number, dt: number): void {
     const id = f.breed.id;
     if (id === 'orange') {
-      // Belly-flop shockwave on landing or mid-late timer
+      // Belly-flop shockwave (expanded 195px AOE!)
       if (!f.actionHitDone && (f.y <= 5 || f.stateTimer < 0.14)) {
         f.actionHitDone = true;
-        this.spawnRing(f.x, f.z - 12, '#F59E0B', 135);
-        this.addTrauma(0.55);
-        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.4) < 145) {
+        this.spawnRing(f.x, f.z - 12, '#F59E0B', 190);
+        this.addTrauma(0.65);
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.25) < 195) {
           this.applyHit(f, foe, {
             damage: 86,
-            knockX: (foe.x >= f.x ? 1 : -1) * 240,
-            launchY: 460,
-            stun: 0.65,
+            knockX: (foe.x >= f.x ? 1 : -1) * 260,
+            launchY: 480,
+            stun: 0.68,
             heavy: true,
             isSkill: true,
             tag: '十斤泰山压顶!',
@@ -2438,33 +2450,33 @@ export class DuelEngine {
         }
       }
     } else if (id === 'cow') {
-      // Tuned Cow Cat Skill 1
+      // Expanded Cow Cat Skill 1
       f.actionTickTimer -= dt;
       if (f.actionTickTimer <= 0) {
         f.actionTickTimer = 0.125;
-        this.spawnSlashArc(f.x + f.facing * 45, f.z - 32, f.facing, '#38BDF8');
-        if (Math.abs(foe.x - f.x) < 114 && dz < 54) {
+        this.spawnSlashArc(f.x + f.facing * 54, f.z - 32, f.facing, '#38BDF8');
+        if (Math.abs(foe.x - f.x) < 152 && dz < 76) {
           this.applyHit(f, foe, {
             damage: 40,
-            knockX: f.facing * 120,
-            launchY: 155,
-            stun: 0.34,
+            knockX: f.facing * 125,
+            launchY: 160,
+            stun: 0.36,
             heavy: false,
             isSkill: true,
           });
         }
       }
     } else if (id === 'mainecoon') {
-      // Huge lion hiss shockwave
+      // Huge lion hiss shockwave (expanded 245px reach!)
       if (!f.actionHitDone && f.animPhase > 0.35) {
         f.actionHitDone = true;
-        this.spawnRing(f.x + f.facing * 75, f.z - 32, '#DC2626', 120);
-        if (dx > -10 && dx < 185 && dz < 75) {
+        this.spawnRing(f.x + f.facing * 95, f.z - 32, '#DC2626', 180);
+        if (dx > -24 && dx < 248 && dz < 98) {
           this.applyHit(f, foe, {
             damage: 80,
-            knockX: f.facing * 380,
-            launchY: 320,
-            stun: 0.65,
+            knockX: f.facing * 400,
+            launchY: 340,
+            stun: 0.68,
             heavy: true,
             isSkill: true,
             tag: '哈——!!',
@@ -2472,7 +2484,7 @@ export class DuelEngine {
         }
       }
     } else if (id === 'ragdoll') {
-      // Hairball projectile!
+      // Larger Super Hairball projectile!
       if (!f.actionHitDone && f.animPhase > 0.3) {
         f.actionHitDone = true;
         this.projectiles.push({
@@ -2482,15 +2494,15 @@ export class DuelEngine {
           x: f.x + f.facing * 42,
           y: f.y + 28,
           z: f.z,
-          vx: f.facing * 600,
+          vx: f.facing * 640,
           vy: 0,
           vz: 0,
-          radius: 28,
+          radius: 40,
           damage: 109,
-          stun: 0.58,
-          knockX: f.facing * 200,
-          launchY: 180,
-          life: 1.5,
+          stun: 0.6,
+          knockX: f.facing * 220,
+          launchY: 195,
+          life: 1.55,
           grantsBean: true,
           castGroupId: this.nextId++,
           color: '#E0F2FE',
@@ -2498,18 +2510,18 @@ export class DuelEngine {
         });
       }
     } else if (id === 'tabby') {
-      // 5-hit flurry!
+      // Expanded 5-hit flurry!
       f.actionTickTimer -= dt;
       if (f.actionTickTimer <= 0) {
         f.actionTickTimer = 0.085;
-        this.spawnSlashArc(f.x + f.facing * 56, f.z - 30 + (Math.random() - 0.5) * 28, f.facing, '#10B981');
-        if (dx > -15 && dx < 118 && dz < 54) {
+        this.spawnSlashArc(f.x + f.facing * 64, f.z - 30 + (Math.random() - 0.5) * 32, f.facing, '#10B981');
+        if (dx > -24 && dx < 158 && dz < 78) {
           const last = f.stateTimer < 0.11;
           this.applyHit(f, foe, {
             damage: last ? 34 : 20,
-            knockX: f.facing * (last ? 240 : 65),
-            launchY: last ? 420 : 75,
-            stun: 0.38,
+            knockX: f.facing * (last ? 255 : 70),
+            launchY: last ? 440 : 80,
+            stun: 0.4,
             heavy: last,
             isSkill: true,
             tag: last ? '挑飞!' : undefined,
@@ -2517,32 +2529,32 @@ export class DuelEngine {
         }
       }
     } else if (id === 'sphynx') {
-      // Liquid slide launcher
-      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 105 && dz < 56) {
+      // Expanded Liquid slide launcher
+      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 146 && dz < 80) {
         f.actionHitDone = true;
         this.applyHit(f, foe, {
           damage: 96,
-          knockX: f.facing * 160,
-          launchY: 440,
-          stun: 0.62,
+          knockX: f.facing * 170,
+          launchY: 460,
+          stun: 0.65,
           heavy: true,
           isSkill: true,
           tag: '丝滑铲飞!',
         });
       }
     } else if (id === 'calico') {
-      // 招财连环掌: 3 rapid lucky-cat gold slaps + pop-up launcher!
+      // Expanded 招财连环掌!
       f.actionTickTimer -= dt;
       if (f.actionTickTimer <= 0) {
         f.actionTickTimer = 0.13;
-        this.spawnSlashArc(f.x + f.facing * 54, f.z - 32 + (Math.random() - 0.5) * 20, f.facing, '#FACC15');
-        if (dx > -18 && dx < 126 && dz < 56) {
+        this.spawnSlashArc(f.x + f.facing * 64, f.z - 32 + (Math.random() - 0.5) * 26, f.facing, '#FACC15');
+        if (dx > -26 && dx < 166 && dz < 80) {
           const last = f.stateTimer < 0.14;
           this.applyHit(f, foe, {
             damage: last ? 41 : 25,
-            knockX: f.facing * (last ? 230 : 80),
-            launchY: last ? 410 : 90,
-            stun: last ? 0.54 : 0.34,
+            knockX: f.facing * (last ? 245 : 85),
+            launchY: last ? 430 : 95,
+            stun: last ? 0.56 : 0.36,
             heavy: last,
             isSkill: true,
             tag: last ? '🪙 招财猫掌!' : undefined,
@@ -2558,19 +2570,19 @@ export class DuelEngine {
       f.actionTickTimer -= dt;
       if (f.actionTickTimer <= 0) {
         f.actionTickTimer = 0.16;
-        if (Math.abs(foe.x - f.x) < 86 && dz < 56) {
+        if (Math.abs(foe.x - f.x) < 120 && dz < 80) {
           this.applyHit(f, foe, {
             damage: 28,
-            knockX: f.facing * 260,
-            launchY: 200,
-            stun: 0.4,
+            knockX: f.facing * 280,
+            launchY: 220,
+            stun: 0.44,
             heavy: true,
             isSkill: true,
           });
         }
       }
     } else if (id === 'cow') {
-      // 3 wind claws
+      // 3 wider wind claws!
       f.actionTickTimer -= dt;
       if (f.actionTickTimer <= 0 && f.stateTimer > 0.12) {
         f.actionTickTimer = 0.14;
@@ -2581,16 +2593,16 @@ export class DuelEngine {
           kind: 'wind_claw',
           x: f.x + f.facing * 38,
           y: 26,
-          z: f.z + (Math.random() - 0.5) * 30,
-          vx: f.facing * 630,
+          z: f.z + (Math.random() - 0.5) * 34,
+          vx: f.facing * 670,
           vy: 0,
           vz: 0,
-          radius: 22,
+          radius: 32,
           damage: 39,
-          stun: 0.34,
-          knockX: f.facing * 125,
-          launchY: 95,
-          life: 0.9,
+          stun: 0.36,
+          knockX: f.facing * 135,
+          launchY: 105,
+          life: 0.95,
           grantsBean: true,
           castGroupId: grp,
           color: '#38BDF8',
@@ -2600,14 +2612,14 @@ export class DuelEngine {
     } else if (id === 'mainecoon') {
       if (!f.actionHitDone && f.animPhase > 0.45) {
         f.actionHitDone = true;
-        this.spawnRing(f.x + f.facing * 85, f.z - 8, '#EF4444', 145);
-        this.addTrauma(0.6);
-        if (dx > -15 && dx < 180 && dz < 75) {
+        this.spawnRing(f.x + f.facing * 105, f.z - 8, '#EF4444', 200);
+        this.addTrauma(0.68);
+        if (dx > -24 && dx < 242 && dz < 98) {
           this.applyHit(f, foe, {
             damage: 94,
-            knockX: f.facing * 200,
-            launchY: 500,
-            stun: 0.7,
+            knockX: f.facing * 220,
+            launchY: 520,
+            stun: 0.72,
             heavy: true,
             isSkill: true,
             tag: '裂地重爪!',
@@ -2617,13 +2629,13 @@ export class DuelEngine {
     } else if (id === 'ragdoll') {
       if (!f.actionHitDone && f.animPhase > 0.25) {
         f.actionHitDone = true;
-        this.spawnRing(f.x, f.z - 25, '#EC4899', 160);
-        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.4) < 165) {
+        this.spawnRing(f.x, f.z - 25, '#EC4899', 210);
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.25) < 215) {
           this.applyHit(f, foe, {
             damage: 113,
-            knockX: (foe.x >= f.x ? 1 : -1) * 390,
-            launchY: 300,
-            stun: 0.65,
+            knockX: (foe.x >= f.x ? 1 : -1) * 410,
+            launchY: 320,
+            stun: 0.68,
             heavy: true,
             isSkill: true,
             tag: '仙女炸毛!',
@@ -2631,13 +2643,13 @@ export class DuelEngine {
         }
       }
     } else if (id === 'tabby') {
-      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 95 && dz < 56) {
+      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 136 && dz < 80) {
         f.actionHitDone = true;
         this.applyHit(f, foe, {
           damage: 82,
-          knockX: f.facing * 260,
-          launchY: 420,
-          stun: 0.6,
+          knockX: f.facing * 280,
+          launchY: 440,
+          stun: 0.62,
           heavy: true,
           isSkill: true,
           tag: '登龙飞踹!',
@@ -2653,15 +2665,15 @@ export class DuelEngine {
           x: f.x + f.facing * 45,
           y: 34,
           z: f.z,
-          vx: f.facing * 820,
+          vx: f.facing * 860,
           vy: 0,
           vz: 0,
-          radius: 30,
+          radius: 44,
           damage: 92,
           stun: 1.15,
-          knockX: f.facing * 80,
+          knockX: f.facing * 85,
           launchY: 0,
-          life: 0.85,
+          life: 0.9,
           grantsBean: true,
           castGroupId: this.nextId++,
           color: '#FACC15',
@@ -2669,18 +2681,18 @@ export class DuelEngine {
         });
       }
     } else if (id === 'calico') {
-      // 橘黑双色突: Orange lunge strike + Black agile flip-kick launcher!
+      // Expanded 橘黑双色突!
       f.actionTickTimer -= dt;
       if (f.actionTickTimer <= 0) {
         f.actionTickTimer = 0.22;
         const isSecond = f.stateTimer < 0.26;
-        this.spawnRing(f.x + f.facing * 35, f.z - 20, isSecond ? '#1E293B' : '#EA580C', 96);
-        if (Math.abs(foe.x - f.x) < 116 && dz < 58) {
+        this.spawnRing(f.x + f.facing * 42, f.z - 20, isSecond ? '#1E293B' : '#EA580C', 130);
+        if (Math.abs(foe.x - f.x) < 156 && dz < 82) {
           this.applyHit(f, foe, {
             damage: isSecond ? 50 : 42,
-            knockX: f.facing * (isSecond ? 240 : 120),
-            launchY: isSecond ? 450 : 140,
-            stun: isSecond ? 0.6 : 0.42,
+            knockX: f.facing * (isSecond ? 255 : 130),
+            launchY: isSecond ? 470 : 150,
+            stun: isSecond ? 0.62 : 0.44,
             heavy: isSecond,
             isSkill: true,
             tag: isSecond ? '⚫ 黑魂空翻踢!' : '🟠 橘魂突袭!',
@@ -2693,28 +2705,28 @@ export class DuelEngine {
   private runSkill3Logic(f: Fighter, foe: Fighter, dx: number, dz: number, _dt: number): void {
     const id = f.breed.id;
     if (id === 'orange') {
-      // 饭盆震荡波: clang bowl -> stun & pull foe in + restore 20 stamina!
+      // 饭盆震荡波 (expanded 295px pull-stun AOE!)
       if (!f.actionHitDone && f.animPhase > 0.35) {
         f.actionHitDone = true;
         f.stamina = Math.min(f.maxStamina, f.stamina + 20);
         sound.gong();
-        this.spawnRing(f.x + f.facing * 85, f.z - 20, '#F59E0B', 165);
+        this.spawnRing(f.x + f.facing * 105, f.z - 20, '#F59E0B', 220);
         this.vfxList.push({
           kind: 'cat_bowl',
-          x: f.x + f.facing * 85,
+          x: f.x + f.facing * 95,
           y: f.z - 12,
           facing: f.facing,
           color: '#CBD5E1',
           life: 0.48,
           maxLife: 0.48,
         });
-        this.addTrauma(0.5);
-        if (dx > -30 && dx < 225 && dz < 75) {
+        this.addTrauma(0.58);
+        if (dx > -40 && dx < 295 && dz < 98) {
           this.applyHit(f, foe, {
             damage: 80,
-            knockX: -f.facing * 180, // pulls opponent closer!
-            launchY: 220,
-            stun: 0.85,
+            knockX: -f.facing * 200,
+            launchY: 240,
+            stun: 0.88,
             heavy: true,
             isSkill: true,
             tag: '哐当! 饭盆震晕!',
@@ -2722,16 +2734,16 @@ export class DuelEngine {
         }
       }
     } else if (id === 'cow') {
-      // 墙角蹬壁闪: already blinked behind opponent -> diagonal launcher slash!
+      // Expanded 墙角蹬壁闪!
       if (!f.actionHitDone && f.animPhase > 0.32) {
         f.actionHitDone = true;
-        this.spawnSlashArc(f.x + f.facing * 44, f.z - 34, f.facing, '#6366F1');
-        if (Math.abs(foe.x - f.x) < 126 && dz < 64) {
+        this.spawnSlashArc(f.x + f.facing * 54, f.z - 34, f.facing, '#6366F1');
+        if (Math.abs(foe.x - f.x) < 166 && dz < 86) {
           this.applyHit(f, foe, {
             damage: 111,
-            knockX: f.facing * 180,
-            launchY: 390,
-            stun: 0.58,
+            knockX: f.facing * 200,
+            launchY: 410,
+            stun: 0.6,
             heavy: true,
             isSkill: true,
             tag: '瞬身绕背!',
@@ -2739,23 +2751,23 @@ export class DuelEngine {
         }
       }
     } else if (id === 'mainecoon') {
-      // 猫王抱摔: high-impact slam launcher!
-      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 95 && dz < 58) {
+      // Expanded 猫王抱摔!
+      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 136 && dz < 82) {
         f.actionHitDone = true;
-        this.spawnRing(foe.x, foe.z - 8, '#991B1B', 140);
-        this.addTrauma(0.65);
+        this.spawnRing(foe.x, foe.z - 8, '#991B1B', 190);
+        this.addTrauma(0.72);
         this.applyHit(f, foe, {
           damage: 99,
-          knockX: f.facing * 240,
-          launchY: 500,
-          stun: 0.72,
+          knockX: f.facing * 260,
+          launchY: 520,
+          stun: 0.75,
           heavy: true,
           isSkill: true,
           tag: '猫王抱摔!!',
         });
       }
     } else if (id === 'ragdoll') {
-      // 雷云毛球阵: spawns a delayed thundercloud right over foe (AMAZING for 奥义蹭豆!)
+      // Expanded 雷云毛球阵!
       if (!f.actionHitDone && f.animPhase > 0.25) {
         f.actionHitDone = true;
         this.projectiles.push({
@@ -2768,13 +2780,13 @@ export class DuelEngine {
           vx: 0,
           vy: 0,
           vz: 0,
-          radius: 95,
+          radius: 135,
           damage: 110,
-          stun: 0.72,
-          knockX: f.facing * 160,
-          launchY: 380,
+          stun: 0.74,
+          knockX: f.facing * 175,
+          launchY: 400,
           life: 0.92,
-          delay: 0.46,
+          delay: 0.44,
           grantsBean: true,
           castGroupId: this.nextId++,
           color: '#A855F7',
@@ -2783,17 +2795,17 @@ export class DuelEngine {
         this.spawnFloat(foe.x, foe.z - 125, '⚡ 雷云锁定! (可接奥义蹭豆)', '#A855F7', 15, true);
       }
     } else if (id === 'tabby') {
-      // 猫步回马掌: dash forward halfway through and upper-palm launch!
+      // Expanded 猫步回马掌!
       if (!f.actionHitDone && f.animPhase > 0.45) {
         f.actionHitDone = true;
-        f.vx = f.facing * 520;
-        this.spawnSlashArc(f.x + f.facing * 54, f.z - 32, f.facing, '#10B981');
-        if (dx > -25 && dx < 165 && dz < 62) {
+        f.vx = f.facing * 560;
+        this.spawnSlashArc(f.x + f.facing * 66, f.z - 32, f.facing, '#10B981');
+        if (dx > -32 && dx < 220 && dz < 86) {
           this.applyHit(f, foe, {
             damage: 84,
-            knockX: f.facing * 260,
-            launchY: 450,
-            stun: 0.62,
+            knockX: f.facing * 280,
+            launchY: 470,
+            stun: 0.64,
             heavy: true,
             isSkill: true,
             tag: '回马猫掌!',
@@ -2801,18 +2813,18 @@ export class DuelEngine {
         }
       }
     } else if (id === 'sphynx') {
-      // 热能脉冲环: big AOE knockback + instant +35 stamina!
+      // Expanded 热能脉冲环!
       if (!f.actionHitDone && f.animPhase > 0.3) {
         f.actionHitDone = true;
         f.stamina = Math.min(f.maxStamina, f.stamina + 35);
-        this.spawnRing(f.x, f.z - 22, '#F43F5E', 175);
-        this.addTrauma(0.45);
-        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.4) < 180) {
+        this.spawnRing(f.x, f.z - 22, '#F43F5E', 230);
+        this.addTrauma(0.56);
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.25) < 235) {
           this.applyHit(f, foe, {
             damage: 92,
-            knockX: (foe.x >= f.x ? 1 : -1) * 340,
-            launchY: 320,
-            stun: 0.64,
+            knockX: (foe.x >= f.x ? 1 : -1) * 360,
+            launchY: 340,
+            stun: 0.66,
             heavy: true,
             isSkill: true,
             tag: '热能脉冲! +35耐',
@@ -2820,27 +2832,27 @@ export class DuelEngine {
         }
       }
     } else if (id === 'calico') {
-      // 大姐头飞币阵: 3 spinning gold lucky coins fanning out in Z!
+      // Expanded 大姐头飞币阵 (bigger coins & wide coverage!)
       if (!f.actionHitDone && f.animPhase > 0.28) {
         f.actionHitDone = true;
         const grp = this.nextId++;
-        [-85, 0, 85].forEach((vz) => {
+        [-105, 0, 105].forEach((vz) => {
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
             kind: 'lucky_coin',
-            x: f.x + f.facing * 40,
+            x: f.x + f.facing * 42,
             y: 30,
             z: f.z,
-            vx: f.facing * 590,
+            vx: f.facing * 620,
             vy: 0,
             vz,
-            radius: 22,
+            radius: 32,
             damage: 41,
-            stun: 0.46,
-            knockX: f.facing * 150,
-            launchY: 160,
-            life: 1.25,
+            stun: 0.48,
+            knockX: f.facing * 160,
+            launchY: 175,
+            life: 1.35,
             grantsBean: true,
             castGroupId: grp,
             color: '#FACC15',
@@ -2951,8 +2963,8 @@ export class DuelEngine {
         });
       }
 
-      this.spawnRing(foe.x, foe.z - 25, f.breed.ultimate.accent, isFinal ? 190 : 105);
-      if (dist < 380) {
+      this.spawnRing(foe.x, foe.z - 25, f.breed.ultimate.accent, isFinal ? 240 : 135);
+      if (dist < 470) {
         this.applyHit(f, foe, {
           damage: isFinal ? 120 : 48,
           knockX: f.facing * (isFinal ? 460 : 40),
@@ -3141,8 +3153,9 @@ export class DuelEngine {
 
     defender.hp = Math.max(this.config.mode === 'practice' ? 1 : 0, defender.hp - dmg);
     defender.hitFlash = 1;
-    defender.scaleX = 0.8;
-    defender.scaleY = 1.24;
+    defender.hitJitter = isCrit || opts.heavy ? 1.0 : 0.6;
+    defender.scaleX = opts.heavy || isCrit ? 0.68 : 0.76;
+    defender.scaleY = opts.heavy || isCrit ? 1.34 : 1.26;
     this.statsOf(attacker.id).damageDealt += dmg;
 
     // Ragdoll Passive 【仙女蓄电】: ranged skill hits restore +15 stamina!
@@ -3300,20 +3313,69 @@ export class DuelEngine {
       }
     }
 
-    // Juice: hit-stop, screen shake, fur particles, comic words!
-    sound.hit(opts.heavy || isCrit);
-    this.hitStopTimer = Math.max(this.hitStopTimer, isCrit || opts.heavy ? 0.068 : 0.032);
-    this.addTrauma(isCrit ? 0.65 : opts.heavy ? 0.42 : 0.18);
-    this.spawnFurParticles(defender.x, defender.z - defender.y - 28, defender.loadout.appearance.primaryColor, opts.heavy ? 11 : 5);
+    // Tiered Hit-Feel Juice: sub-bass hit audio, crisp hit-stop, camera punch zoom, trauma shake, starburst flash & directional sparks!
+    const isLargeHit = isCrit || Boolean(opts.isUlt);
+    const isMedHit = opts.heavy || Boolean(opts.isSkill);
+    sound.hit(isMedHit, isLargeHit);
+    // Avoid extending hit-stop recursively if already frozen
+    if (this.hitStopTimer <= 0.01) {
+      this.hitStopTimer = isLargeHit ? 0.11 : isMedHit ? 0.082 : 0.044;
+    }
+    this.addTrauma(isLargeHit ? 0.82 : isMedHit ? 0.54 : 0.25);
+    if (this.shakeEnabled && (isMedHit || isLargeHit)) {
+      this.hitZoom = Math.max(this.hitZoom, isLargeHit ? 0.068 : 0.038);
+    }
+
+    const hitX = (attacker.x + defender.x) * 0.5 + (defender.x - attacker.x) * 0.22;
+    const hitY = defender.z - defender.y - 34;
+    const strikeDir = defender.x >= attacker.x ? 1 : -1;
+    this.vfxList.push({
+      kind: 'impact_star',
+      x: hitX,
+      y: hitY,
+      facing: strikeDir,
+      color: isLargeHit ? '#EF4444' : isMedHit ? '#FACC15' : '#FFFFFF',
+      life: isLargeHit ? 0.22 : isMedHit ? 0.18 : 0.13,
+      maxLife: isLargeHit ? 0.22 : isMedHit ? 0.18 : 0.13,
+      angle: Math.random() * Math.PI,
+    });
+    this.spawnHitSparks(hitX, hitY, strikeDir, isLargeHit ? 16 : isMedHit ? 11 : 6, isLargeHit ? '#F97316' : '#FEF08A');
+    this.spawnCodeBurst(
+      hitX,
+      hitY,
+      strikeDir,
+      isLargeHit ? 8 : isMedHit ? 5 : 2,
+      isLargeHit || isMedHit,
+      defender.breed.id,
+    );
+    if (isMedHit) {
+      this.spawnRing(defender.x, defender.z - defender.y - 24, isLargeHit ? '#EF4444' : '#FACC15', isLargeHit ? 135 : 95);
+    }
+    this.spawnFurParticles(
+      defender.x,
+      defender.z - defender.y - 28,
+      defender.loadout.appearance.primaryColor,
+      isLargeHit ? 16 : isMedHit ? 12 : 6,
+    );
+    const sfxWords = isLargeHit ? ['轰!!', '暴碎!!'] : isMedHit ? ['咚!', '砰!'] : ['啪!', '唰!'];
+    if (isMedHit || Math.random() < 0.45) {
+      this.spawnFloat(
+        hitX + (Math.random() - 0.5) * 26,
+        hitY - 22,
+        sfxWords[Math.floor(Math.random() * sfxWords.length)],
+        isLargeHit ? '#FEF08A' : '#FFFFFF',
+        isLargeHit ? 24 : isMedHit ? 20 : 16,
+      );
+    }
     this.spawnFloat(
       defender.x + (Math.random() - 0.5) * 28,
       defender.z - defender.y - 68,
       isCrit ? `暴击 -${dmg}!!` : `-${dmg}`,
       isCrit ? '#EF4444' : opts.heavy ? '#F97316' : '#FFFFFF',
-      isCrit ? 26 : opts.heavy ? 21 : 17,
+      isCrit ? 28 : opts.heavy ? 23 : 18,
     );
     if (opts.tag) {
-      this.spawnFloat(defender.x, defender.z - defender.y - 98, opts.tag, '#FACC15', 18, true);
+      this.spawnFloat(defender.x, defender.z - defender.y - 100, opts.tag, '#FACC15', 18, true);
     }
   }
 
@@ -3336,9 +3398,9 @@ export class DuelEngine {
       if (p.kind === 'thunder_cloud') {
         p.delay = Math.max(0, (p.delay ?? 0) - dt);
         if (p.delay === 0) {
-          this.spawnRing(p.x, p.z, '#A855F7', 110);
+          this.spawnRing(p.x, p.z, '#A855F7', 165);
           sound.glitch();
-          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.3) < p.radius + 32 && foe.invulnTimer <= 0) {
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < p.radius + 38 && foe.invulnTimer <= 0) {
             this.applyHit(attacker, foe, {
               damage: p.damage,
               knockX: p.knockX,
@@ -3356,9 +3418,9 @@ export class DuelEngine {
         continue;
       }
 
-      // Liquid cat ducks under hairballs/beams!
-      const hitZ = foe.liquidTimer > 0 ? 22 : 42;
-      const hitR = foe.liquidTimer > 0 ? p.radius + 14 : p.radius + 32;
+      // Liquid cat ducks under hairballs/beams (generous Z tolerance for normal hitboxes)!
+      const hitZ = foe.liquidTimer > 0 ? 26 : 60;
+      const hitR = foe.liquidTimer > 0 ? p.radius + 16 : p.radius + 38;
       if (
         Math.abs(p.x - foe.x) < hitR &&
         Math.abs(p.z - foe.z) < hitZ &&
@@ -3918,6 +3980,97 @@ export class DuelEngine {
     }
   }
 
+  private spawnCodeBurst(
+    x: number,
+    y: number,
+    dir: 1 | -1,
+    count: number,
+    heavy: boolean,
+    breedId: BreedId,
+  ): void {
+    const shortTokens = [
+      '404',
+      'null',
+      'NaN',
+      '0xCAT',
+      'BUG!',
+      '{}',
+      'err',
+      '!==',
+      'meow()',
+      'hiss()',
+      'zZz',
+      '0xFF',
+      'TODO',
+    ];
+    const heavySnippets = [
+      'NullCatException',
+      'ERR_PAW_OVERFLOW',
+      'if(hurt) jump(999)',
+      'cat.state="liquid"',
+      'sudo feed --now',
+      'while(3AM) zoom()',
+      'MemoryLeak: 鱼干',
+      'SegFault@0xMEOW',
+      'throw new Hiss()',
+      'await sleep(999)',
+    ];
+    const breedCodes: Record<BreedId, string> = {
+      orange: 'OrangeBrain=404',
+      cow: '3AM_PANIC()',
+      mainecoon: 'Gravity.push()',
+      ragdoll: 'StaticFur.zap()',
+      tabby: 'Box.obsess()',
+      sphynx: 'Heat.seek()',
+      calico: 'Calico.flip()',
+    };
+    const palette = ['#22D3EE', '#4ADE80', '#FACC15', '#FB7185', '#C084FC'];
+
+    for (let i = 0; i < count; i++) {
+      const useHeavyText = heavy && (i === 0 || Math.random() < 0.55);
+      const text =
+        i === 0 && heavy && Math.random() < 0.65
+          ? breedCodes[breedId]
+          : useHeavyText
+            ? heavySnippets[Math.floor(Math.random() * heavySnippets.length)]
+            : shortTokens[Math.floor(Math.random() * shortTokens.length)];
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * 18,
+        vx: dir * (130 + Math.random() * 270) + (Math.random() - 0.5) * 140,
+        vy: -170 - Math.random() * 230,
+        size: useHeavyText ? 14 : 12,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        life: useHeavyText ? 0.72 : 0.52,
+        maxLife: useHeavyText ? 0.72 : 0.52,
+        kind: 'code_burst',
+        angle: (Math.random() - 0.5) * 0.45,
+        text,
+      });
+    }
+    if (this.particles.length > 130) {
+      this.particles.splice(0, this.particles.length - 130);
+    }
+  }
+
+  private spawnHitSparks(x: number, y: number, dir: 1 | -1, count: number, color: string): void {
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.5) * 1.65;
+      const spd = 280 + Math.random() * 440;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(spread) * spd * dir,
+        vy: Math.sin(spread) * spd - 60,
+        size: 10 + Math.random() * 14,
+        color: i % 3 === 0 ? '#FFFFFF' : color,
+        life: 0.22 + Math.random() * 0.1,
+        maxLife: 0.32,
+        kind: 'spark',
+      });
+    }
+  }
+
   private spawnFurParticles(x: number, y: number, color: string, count: number): void {
     for (let i = 0; i < count; i++) {
       this.particles.push({
@@ -3983,7 +4136,7 @@ export class DuelEngine {
       p.life -= dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.kind === 'fur') p.vy += 650 * dt;
+      if (p.kind === 'fur' || p.kind === 'code_burst') p.vy += 580 * dt;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
   }
@@ -4013,13 +4166,21 @@ export class DuelEngine {
     const ctx = this.ctx;
     ctx.save();
 
-    // Decaying trauma screen shake
-    if (this.trauma > 0 && this.shakeEnabled) {
-      const s = this.trauma * this.trauma * 15;
-      ctx.translate(
-        Math.sin(this.time * 67) * s,
-        Math.cos(this.time * 53) * s * 0.7,
-      );
+    // Decaying trauma screen shake + micro-zoom impact punch!
+    if (this.shakeEnabled && (this.trauma > 0 || this.hitZoom > 0.001)) {
+      const z = 1 + this.hitZoom;
+      if (z > 1.001) {
+        ctx.translate(STAGE_W / 2, STAGE_H / 2);
+        ctx.scale(z, z);
+        ctx.translate(-STAGE_W / 2, -STAGE_H / 2);
+      }
+      if (this.trauma > 0) {
+        const s = this.trauma * this.trauma * 20;
+        ctx.translate(
+          Math.sin(this.realTime * 74) * s,
+          Math.cos(this.realTime * 59) * s * 0.75,
+        );
+      }
     }
 
     drawArenaBackground(ctx, this.arena, this.time);
@@ -4243,7 +4404,8 @@ export class DuelEngine {
           ctx.ellipse(f.x, f.z + 4, 42 * shadowScale, 13 * shadowScale, 0, 0, Math.PI * 2);
           ctx.stroke();
 
-          drawCat(ctx, f.loadout.appearance, f.x, f.z - f.y, this.catRenderScale, {
+          const jitterX = f.hitJitter > 0 ? Math.sin(this.realTime * 125) * 7.5 * f.hitJitter : 0;
+          drawCat(ctx, f.loadout.appearance, f.x + jitterX, f.z - f.y, this.catRenderScale, {
             facing: f.facing,
             time: this.time,
             state: f.state,
@@ -4390,6 +4552,27 @@ export class DuelEngine {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (1.3 - alpha * 0.4), 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'code_burst' && p.text) {
+        // Exploding glowing CatOS monospace code fragments!
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle ?? 0);
+        ctx.font = `900 ${p.size}px Consolas, Monaco, "Noto Sans SC", monospace`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#0F172A';
+        ctx.strokeText(p.text, 0, 0);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, 0, 0);
+      } else if (p.kind === 'spark') {
+        // Directional flying manga impact sparks!
+        const ang = Math.atan2(p.vy, p.vx);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3.5 * alpha;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - Math.cos(ang) * p.size * (0.6 + alpha), p.y - Math.sin(ang) * p.size * (0.6 + alpha));
+        ctx.stroke();
       } else if (p.kind === 'fur') {
         ctx.fillStyle = p.color;
         ctx.strokeStyle = '#1D1815';
@@ -4555,6 +4738,31 @@ export class DuelEngine {
         ctx.font = '900 20px "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('千万两', 0, 7);
+      } else if (v.kind === 'impact_star') {
+        // Explosive spiky manga impact starburst right at hit contact point!
+        ctx.translate(v.x, v.y);
+        ctx.rotate(v.angle ?? 0);
+        const s = 0.65 + progress * 0.9;
+        ctx.scale(s, s);
+        ctx.fillStyle = v.color;
+        ctx.strokeStyle = '#1D1815';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        const spikes = 8;
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = i % 2 === 0 ? 44 : 15;
+          const a = (i * Math.PI) / spikes;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Crisp inner white core
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 0, 11 * (1 - progress * 0.5), 0, Math.PI * 2);
+        ctx.fill();
       } else if (v.kind === 'cat_bowl') {
         ctx.translate(v.x, v.y);
         ctx.fillStyle = '#CBD5E1';

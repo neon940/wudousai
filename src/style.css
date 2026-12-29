@@ -1939,12 +1939,14 @@ body.landscape-lock {
 
 #app.landscape-root .battle-dock {
   position: absolute;
-  top: 52px;
+  top: 50px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: 96%;
   margin: 0;
   padding: 2px 6px;
-  background: rgba(251, 245, 230, 0.78);
+  background: rgba(251, 245, 230, 0.84);
   border-width: 1.5px;
   border-radius: 8px;
   box-shadow: none;
@@ -1952,11 +1954,12 @@ body.landscape-lock {
 }
 
 #app.landscape-root .battle-shell:has(.practice-bar) .battle-dock {
-  top: 96px;
+  top: 94px;
 }
 
 #app.landscape-root .dock-tools {
   gap: 4px;
+  flex-wrap: nowrap;
 }
 
 #app.landscape-root .dock-tools .mini-btn {

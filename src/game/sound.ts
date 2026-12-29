@@ -156,31 +156,46 @@ class SoundEngine {
     src.start(t);
   }
 
-  public hit(heavy = false): void {
+  public hit(heavy = false, crit = false): void {
     const ctx = this.ensure();
     if (!ctx) return;
     const t = ctx.currentTime;
-    // Sub punch
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = heavy ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(heavy ? 185 : 260, t);
-    osc.frequency.exponentialRampToValueAtTime(heavy ? 38 : 65, t + (heavy ? 0.16 : 0.09));
-    g.gain.setValueAtTime(heavy ? 0.32 : 0.2, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.18 : 0.1));
-    osc.connect(g).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + (heavy ? 0.19 : 0.11));
+    const jitter = 0.93 + Math.random() * 0.14;
 
-    // Slap snap noise
+    // 1. Deep punchy sub-bass thump (chest-rattling impact weight!)
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime((crit ? 150 : heavy ? 135 : 175) * jitter, t);
+    sub.frequency.exponentialRampToValueAtTime(crit ? 26 : heavy ? 32 : 52, t + (crit ? 0.22 : heavy ? 0.17 : 0.09));
+    subG.gain.setValueAtTime(crit ? 0.48 : heavy ? 0.38 : 0.24, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + (crit ? 0.24 : heavy ? 0.18 : 0.1));
+    sub.connect(subG).connect(ctx.destination);
+    sub.start(t);
+    sub.stop(t + (crit ? 0.25 : heavy ? 0.19 : 0.11));
+
+    // 2. Meaty mid-body crunch
+    const mid = ctx.createOscillator();
+    const midG = ctx.createGain();
+    mid.type = heavy || crit ? 'sawtooth' : 'triangle';
+    mid.frequency.setValueAtTime((crit ? 310 : heavy ? 240 : 290) * jitter, t);
+    mid.frequency.exponentialRampToValueAtTime(60, t + (heavy ? 0.13 : 0.07));
+    midG.gain.setValueAtTime(crit ? 0.24 : heavy ? 0.18 : 0.12, t);
+    midG.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.14 : 0.08));
+    mid.connect(midG).connect(ctx.destination);
+    mid.start(t);
+    mid.stop(t + (heavy ? 0.15 : 0.09));
+
+    // 3. Crisp anime slap/crack transient
     const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer(ctx, heavy ? 0.12 : 0.06);
+    src.buffer = this.noiseBuffer(ctx, crit ? 0.16 : heavy ? 0.13 : 0.065);
     const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = heavy ? 700 : 1200;
+    filter.type = 'bandpass';
+    filter.frequency.value = (crit ? 1350 : heavy ? 1100 : 1850) * jitter;
+    filter.Q.value = 0.85;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(heavy ? 0.24 : 0.14, t);
-    ng.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.12 : 0.06));
+    ng.gain.setValueAtTime(crit ? 0.38 : heavy ? 0.3 : 0.19, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + (crit ? 0.16 : heavy ? 0.13 : 0.065));
     src.connect(filter).connect(ng).connect(ctx.destination);
     src.start(t);
   }
