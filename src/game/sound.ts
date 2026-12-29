@@ -415,6 +415,77 @@ class SoundEngine {
     osc.stop(t + 0.12);
   }
 
+  public perfectDodge(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Crisp anime flash-step / bullet-time chime!
+    [880, 1318.5, 1760].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + i * 0.032);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + i * 0.032 + 0.16);
+      g.gain.setValueAtTime(0.16, t + i * 0.032);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.032 + 0.22);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t + i * 0.032);
+      osc.stop(t + i * 0.032 + 0.24);
+    });
+  }
+
+  public catnipFizz(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.42);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2200, t);
+    filter.frequency.exponentialRampToValueAtTime(750, t + 0.4);
+    filter.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+
+    // Dreamy trippy shimmer chord
+    [523.25, 659.25, 783.99, 987.77].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t + idx * 0.04);
+      osc.frequency.linearRampToValueAtTime(f * 1.08, t + 0.38);
+      og.gain.setValueAtTime(0.07, t + idx * 0.04);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(og).connect(ctx.destination);
+      osc.start(t + idx * 0.04);
+      osc.stop(t + 0.44);
+    });
+  }
+
+  public duckQuack(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(640, t);
+    osc.frequency.exponentialRampToValueAtTime(360, t + 0.11);
+    filter.type = 'bandpass';
+    filter.frequency.value = 1350;
+    filter.Q.value = 2.6;
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(filter).connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.13);
+  }
+
   public truckHorn(): void {
     const ctx = this.ensure();
     if (!ctx) return;

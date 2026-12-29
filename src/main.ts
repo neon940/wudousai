@@ -70,6 +70,57 @@ const isMobileLike =
   typeof window !== 'undefined' &&
   (window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 920);
 
+interface CareerRecords {
+  totalWins: number;
+  bestArcadeStreak: number;
+}
+
+const RECORDS_KEY = 'wudousai_records_v1';
+function loadRecords(): CareerRecords {
+  try {
+    const raw = localStorage.getItem(RECORDS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<CareerRecords>;
+      return {
+        totalWins: Math.max(0, Number(p.totalWins) || 0),
+        bestArcadeStreak: Math.max(0, Number(p.bestArcadeStreak) || 0),
+      };
+    }
+  } catch {
+    // ignore storage restriction
+  }
+  return { totalWins: 0, bestArcadeStreak: 0 };
+}
+function saveRecords(rec: CareerRecords): void {
+  try {
+    localStorage.setItem(RECORDS_KEY, JSON.stringify(rec));
+  } catch {
+    // ignore
+  }
+}
+
+const records: CareerRecords = loadRecords();
+let lastRecordedMatchSig = '';
+
+function summonIcon(id: SummonId): string {
+  switch (id) {
+    case 'dog_bite':
+      return '🐕 ';
+    case 'dayun_truck':
+      return '🚛 ';
+    case 'roomba':
+      return '🤖 ';
+    case 'box_drop':
+      return '📦 ';
+    case 'laser_dot':
+      return '🔴 ';
+    case 'cucumber_rain':
+      return '🥒 ';
+    case 'catnip_cloud':
+      return '🌿 ';
+  }
+}
+
 const state: AppState = {
   screen: 'lobby',
   mode: 'ai',
@@ -287,17 +338,19 @@ function renderLobby(): void {
         <div class="brand-block">
           <div class="brand-seal">吴</div>
           <div>
-            <h1 class="brand-title">吴斗赛</h1>
-            <div class="brand-sub">60秒 BO3 每回合换猫 · 稀奇古怪代码 × 通灵大黄狗 × 嚼口香糖回血 × 僵硬叮咚基</div>
+            <h1 class="brand-title">吴斗赛 <span style="font-size:12px;font-weight:900;background:#fef08a;color:#92400e;border:2px solid #1d1815;border-radius:999px;padding:1px 8px;vertical-align:middle;">2.0 · 10猫7通灵</span></h1>
+            <div class="brand-sub">10猫 BO3 · 无尽车轮战 · 盲盒乱斗 · ⚡极限瞬步反击 · 🏆 生涯胜场 ${records.totalWins} | 🔥 最高连胜 ${records.bestArcadeStreak}</div>
           </div>
         </div>
 
         <div class="header-controls">
           <div class="seg-group" aria-label="对战模式">
             <button class="seg-btn ${state.mode === 'ai' ? 'active' : ''}" data-mode="ai">单人打 AI</button>
+            <button class="seg-btn ${state.mode === 'arcade' ? 'active' : ''}" data-mode="arcade" title="1只猫连挑全阵容 AI，越打越强记录最高连胜！">🏆 车轮战</button>
+            <button class="seg-btn ${state.mode === 'chaos' ? 'active' : ''}" data-mode="chaos" title="每局盲盒随机猫+极速CD+1.8倍攒豆+全场景随机事件！">🎲 盲盒乱斗</button>
             <button class="seg-btn ${state.mode === 'practice' ? 'active' : ''}" data-mode="practice">🥋 练习场</button>
-            <button class="seg-btn ${state.mode === 'pvp' ? 'active' : ''}" data-mode="pvp">本地双人 PK</button>
-            <button class="seg-btn ${state.mode === 'online' ? 'active' : ''}" data-mode="online">🌐 好友联机</button>
+            <button class="seg-btn ${state.mode === 'pvp' ? 'active' : ''}" data-mode="pvp">本地双人</button>
+            <button class="seg-btn ${state.mode === 'online' ? 'active' : ''}" data-mode="online">🌐 联机</button>
           </div>
           ${
             state.mode === 'ai'
@@ -330,7 +383,11 @@ function renderLobby(): void {
                   : ''
               : state.mode === 'practice'
                 ? '<button id="btn-start-fight" class="start-fight-btn" style="background:var(--teal);">🥋 进入练习场 (无限练招)</button>'
-                : '<button id="btn-start-fight" class="start-fight-btn">⚔ 开战！(60s BO3)</button>'
+                : state.mode === 'arcade'
+                  ? '<button id="btn-start-fight" class="start-fight-btn" style="background:#d97706;">🏆 开启猫皇车轮战!</button>'
+                  : state.mode === 'chaos'
+                    ? '<button id="btn-start-fight" class="start-fight-btn" style="background:#7c3aed;">🎲 盲盒开箱大乱斗!</button>'
+                    : '<button id="btn-start-fight" class="start-fight-btn">⚔ 开战！(60s BO3)</button>'
           }
         </div>
       </header>
@@ -362,17 +419,7 @@ function renderLobby(): void {
           state.activeSlot === 1 ? 'P1 红方' : state.mode === 'ai' ? 'AI 蓝方' : 'P2 蓝方'
         })</span>
         ${SUMMONS.map((s) => {
-          const icon =
-            s.id === 'dog_bite'
-              ? '🐕 '
-              : s.id === 'dayun_truck'
-                ? '🚛 '
-                : s.id === 'roomba'
-                  ? '🤖 '
-                  : s.id === 'box_drop'
-                    ? '📦 '
-                    : '🔴 ';
-          return `<button class="arena-pill ${f.summonId === s.id ? 'active' : ''}" data-pick-summon="${s.id}" title="${s.desc}">${icon}${s.name}</button>`;
+          return `<button class="arena-pill ${f.summonId === s.id ? 'active' : ''}" data-pick-summon="${s.id}" title="${s.desc}">${summonIcon(s.id)}${s.name}</button>`;
         }).join('')}
         <div class="arena-gimmick-hint">
           <span class="env-badge buff" style="background:#fef3c7;color:#92400e;">当前通灵 · CD ${summon.cooldown}s</span>
@@ -453,7 +500,7 @@ function renderLobby(): void {
             ${
               state.mode === 'pvp'
                 ? '<span><strong>P2 操作：</strong><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 走位 · <kbd>0</kbd> 瞬步 · 小键盘/数字 <kbd>1</kbd>普攻 <kbd>2</kbd>技1 <kbd>3</kbd>技2 <kbd>4</kbd>技3 <kbd>5</kbd>替身 <kbd>6</kbd>通灵 <kbd>7</kbd>口香糖 <kbd>8</kbd>奥义</span>'
-                : '<span><strong>决斗核心：</strong>按 <kbd>Shift</kbd> 纵深瞬步躲避百吨大运！盯紧上方双方替身 CD 条，算准 15 秒替身窗口一套带走！</span>'
+                : '<span><strong>决斗核心：</strong>攻击/大运命中前 0.24s 按 <kbd>Q</kbd>/<kbd>Shift</kbd> 触发<strong>⚡极限瞬步子弹时间 (+0.5豆+刷闪避)</strong>！盯紧双方替身 CD 一套带走！</span>'
             }
           </div>
         </section>
@@ -614,7 +661,7 @@ function renderBuilderTabContent(f: FighterLoadout): string {
         (s) => `
         <button class="choice-card ${f.summonId === s.id ? 'selected' : ''}" data-pick-summon="${s.id}">
           <div class="choice-top">
-            <span class="choice-name">${s.id === 'dog_bite' ? '🐕 ' : s.id === 'dayun_truck' ? '🚛 ' : s.id === 'roomba' ? '🤖 ' : s.id === 'box_drop' ? '📦 ' : '🔴 '}${s.name}</span>
+            <span class="choice-name">${summonIcon(s.id)}${s.name}</span>
             <span class="choice-tag">CD ${s.cooldown}s</span>
           </div>
           <div class="choice-desc">${s.desc}</div>
@@ -877,6 +924,8 @@ function bindLobbyEvents(): void {
       const id = btn.dataset.pickSummon as FighterLoadout['summonId'];
       if (id === 'dog_bite') sound.dogBark();
       else if (id === 'dayun_truck') sound.truckHorn();
+      else if (id === 'cucumber_rain') sound.cucumberBoing();
+      else if (id === 'catnip_cloud') sound.catnipFizz();
       else sound.uiClick(640);
       activeFighter().summonId = id;
       syncOnlineLobby();
@@ -1559,8 +1608,33 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     timerEl.textContent = isPractice ? '∞' : String(snap.timer);
     timerEl.classList.toggle('urgent', !isPractice && snap.timer <= 10);
   }
-  set('hud-round', isPractice ? '🥋 练习场 · 无限练招' : `第 ${snap.round} 回合 · BO3`);
+  set(
+    'hud-round',
+    isPractice
+      ? '🥋 练习场 · 无限练招'
+      : snap.arcade
+        ? `🏆 车轮第 ${snap.arcade.streak + 1} 战 · ${snap.arcade.aiLabel}`
+        : snap.chaos
+          ? `🎲 盲盒第 ${snap.round} 局 · BO3`
+          : `第 ${snap.round} 回合 · BO3`,
+  );
   set('hud-arena', snap.arena.name);
+
+  // Persist Arcade Streak & Lifetime Win Records cleanly!
+  if (snap.arcade && snap.arcade.streak > records.bestArcadeStreak) {
+    records.bestArcadeStreak = snap.arcade.streak;
+    saveRecords(records);
+  }
+  if (snap.phase === 'match_over') {
+    const sig = `${snap.round}_${snap.statsP1.damageDealt}_${snap.statsP2.damageDealt}_${snap.winner}`;
+    if (sig !== lastRecordedMatchSig) {
+      lastRecordedMatchSig = sig;
+      if (snap.winner === 1) {
+        records.totalWins += 1;
+        saveRecords(records);
+      }
+    }
+  }
 
   if (snap.practice) {
     const statEl = document.getElementById('prac-combo-stat');
@@ -1578,9 +1652,16 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
   }
 
   const envBar = document.getElementById('battle-env-bar');
-  if (envBar && envBar.dataset.arenaId !== snap.arena.id) {
-    envBar.dataset.arenaId = snap.arena.id;
+  const envSig = `${snap.arena.id}_${snap.arcade ? snap.arcade.streak : ''}_${snap.chaos ? '1' : '0'}`;
+  if (envBar && envBar.dataset.arenaId !== envSig) {
+    envBar.dataset.arenaId = envSig;
+    const modeChip = snap.arcade
+      ? `<span class="env-badge buff" style="background:#fef3c7;color:#92400e;">🏆 连胜 x${snap.arcade.streak} (最高 ${records.bestArcadeStreak}) · ${snap.arcade.perkText}</span>`
+      : snap.chaos
+        ? `<span class="env-badge buff" style="background:#ede9fe;color:#5b21b6;">🎲 盲盒大乱斗：技能CD-31% · 攒豆×1.8 · 随机全场景空投！</span>`
+        : '';
     envBar.innerHTML = `
+      ${modeChip}
       <span class="env-badge buff">▲ ${snap.arena.buff.name}：${snap.arena.buff.desc}</span>
       <span class="env-badge debuff">▼ ${snap.arena.debuff.name}：${snap.arena.debuff.desc}</span>
     `;

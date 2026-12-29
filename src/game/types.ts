@@ -1,4 +1,14 @@
-export type BreedId = 'orange' | 'cow' | 'mainecoon' | 'ragdoll' | 'tabby' | 'sphynx' | 'calico' | 'siamese';
+export type BreedId =
+  | 'orange'
+  | 'cow'
+  | 'mainecoon'
+  | 'ragdoll'
+  | 'tabby'
+  | 'sphynx'
+  | 'calico'
+  | 'siamese'
+  | 'munchkin'
+  | 'blackcat';
 
 export type PatchId =
   | 'cucumber_jump'
@@ -7,7 +17,14 @@ export type PatchId =
   | 'tail_rebellion'
   | 'push_cup';
 
-export type SummonId = 'dog_bite' | 'dayun_truck' | 'roomba' | 'box_drop' | 'laser_dot';
+export type SummonId =
+  | 'dog_bite'
+  | 'dayun_truck'
+  | 'roomba'
+  | 'box_drop'
+  | 'laser_dot'
+  | 'cucumber_rain'
+  | 'catnip_cloud';
 
 export type ArenaId =
   | 'coder_desk'
@@ -113,7 +130,7 @@ export interface ArenaSpec {
 }
 
 export type ArenaSize = 'small' | 'normal' | 'large';
-export type GameMode = 'ai' | 'practice' | 'pvp' | 'online';
+export type GameMode = 'ai' | 'arcade' | 'chaos' | 'practice' | 'pvp' | 'online';
 export type PracticeDummyMode = 'stand' | 'sub' | 'fight';
 export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'insane';
 

@@ -33,6 +33,8 @@ export interface CatPose {
   inBox?: boolean; // Tabby box mode
   calicoSoul?: -1 | 0 | 1 | 2; // Calico tri-soul aura: 0 Orange ATK, 1 Black SPD, 2 White Shield
   coalHeat?: number; // Siamese 挖煤黑化 0..1 (gets visibly darker like a real Siamese in winter!)
+  shadowStealth?: boolean; // Black Cat "Cat.render() == null" ghostly stealth with glowing eyes!
+  catnipDizzy?: boolean; // High on Catnip Cloud (hearts & spirals!)
   pancake?: boolean; // Flattened into a hilarious flat Cat Pancake (猫饼) by Dayun Truck!
   whirled?: number; // Spinning wildly in Big Dog's Bruce Tornado head-thrash (布鲁斯大旋风)!
   boxTrapped?: boolean; // Giant parcel box jammed on head by Box Drop summon!
@@ -71,8 +73,10 @@ export function drawCat(
   ctx.save();
   ctx.translate(x, y);
 
-  // Blink flicker when invulnerable
-  if (pose.invuln && Math.floor(pose.time * 24) % 2 === 0) {
+  // Blink flicker when invulnerable OR ghostly dark stealth for Black Cat!
+  if (pose.shadowStealth) {
+    ctx.globalAlpha = 0.28;
+  } else if (pose.invuln && Math.floor(pose.time * 24) % 2 === 0) {
     ctx.globalAlpha = 0.55;
   }
 
@@ -287,6 +291,56 @@ export function drawCat(
         ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 30 * scale);
         ctx.rotate(pose.facing * -0.58);
       }
+    } else if (atkBreed === 'munchkin') {
+      // 🐥 矮脚曼基康: 1A短手萌拳 -> 2A小脚连蹬 -> 3A低盘陀螺 -> 4A小鸭头槌 -> 5A雪球弹簧重砸!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 11 * scale, 2 * scale);
+        ctx.rotate(pose.facing * 0.12);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 9 * scale);
+        ctx.rotate(pose.facing * -0.25);
+      } else if (atkStep === 3) {
+        // Ultra-low flat chassis Beyblade spin!
+        ctx.translate(pose.facing * atkSwing * 12 * scale, 4 * scale);
+        sy *= 0.72;
+        const spin = Math.cos(pose.animPhase * Math.PI * 4);
+        sx *= Math.abs(spin) < 0.28 ? 0.28 : Math.abs(spin);
+        if (spin < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        // Duck-headbutt forward ram!
+        ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 6 * scale);
+        ctx.rotate(pose.facing * 0.38);
+      } else {
+        // 5A Bouncing Snowball Spring Slam!
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -22 * scale);
+        ctx.rotate(pose.facing * pose.animPhase * Math.PI * 2);
+        ctx.translate(0, 22 * scale);
+      }
+    } else if (atkBreed === 'blackcat') {
+      // 🌑 无情黑猫: 1A暗影快爪 -> 2A残影二连 -> 3A影分身夹击 -> 4A夜煞闪身踢 -> 5A月下居合断!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 15 * scale, 0);
+        ctx.rotate(pose.facing * 0.22);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 6 * scale);
+        ctx.rotate(pose.facing * (-0.28 + pose.animPhase * 0.6));
+      } else if (atkStep === 3) {
+        // Shadow-clone double-strike flicker!
+        ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 10 * scale);
+        const sp = Math.cos(pose.animPhase * Math.PI * 2);
+        sx *= Math.abs(sp) < 0.3 ? 0.3 : Math.abs(sp);
+        if (sp < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        // High shadow crescent kick!
+        ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 18 * scale);
+        ctx.rotate(pose.facing * -0.46);
+      } else {
+        // 5A Moonlight Iaijutsu Flash-Draw Slash!
+        ctx.translate(pose.facing * atkSwing * 28 * scale, -atkSwing * 10 * scale);
+        sx *= 1.24;
+        sy *= 0.84;
+        ctx.rotate(pose.facing * 0.3);
+      }
     } else {
       // 🐯 中华狸花 (default): 1A咏春直拳 -> 2A双爪X斩 -> 3A360°神龙扫尾 -> 4A倒挂兔子蹬鹰 -> 5A功夫烈焰飞踹!
       if (atkStep === 1) {
@@ -353,6 +407,21 @@ export function drawCat(
     ctx.restore();
   }
 
+  // Black Cat mystical emerald-violet shadow wisps!
+  if (pose.breedId === 'blackcat' && pose.state !== 'ko') {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const a = pose.time * 3.4 + i * 2.1;
+      const wx = Math.cos(a) * (m.bw + 8);
+      const wy = -20 + Math.sin(a * 1.3) * (m.bh + 6);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(16, 185, 129, 0.72)' : 'rgba(124, 58, 237, 0.65)';
+      ctx.beginPath();
+      ctx.arc(wx, wy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Ragdoll static aura sparks
   if ((pose.staticCharge ?? 0) > 0.35) {
     ctx.save();
@@ -393,7 +462,9 @@ export function drawCat(
     (atkBreed === 'mainecoon' && atkStep === 3) ||
     (atkBreed === 'cow' && atkStep === 3) ||
     (atkBreed === 'ragdoll' && atkStep === 3) ||
-    (atkBreed === 'siamese' && atkStep === 3)
+    (atkBreed === 'siamese' && atkStep === 3) ||
+    (atkBreed === 'munchkin' && atkStep === 3) ||
+    (atkBreed === 'blackcat' && atkStep === 3)
   ) {
     const auraColor =
       atkBreed === 'mainecoon'
@@ -404,7 +475,11 @@ export function drawCat(
             ? '#EC4899'
             : atkBreed === 'siamese'
               ? '#44403C'
-              : '#FACC15';
+              : atkBreed === 'munchkin'
+                ? '#FACC15'
+                : atkBreed === 'blackcat'
+                  ? '#10B981'
+                  : '#FACC15';
     ctx.save();
     ctx.strokeStyle = auraColor;
     ctx.lineWidth = 7;
@@ -450,7 +525,9 @@ export function drawCat(
     (atkBreed === 'tabby' && (atkStep === 4 || atkStep === 5)) ||
     (atkBreed === 'calico' && atkStep === 5) ||
     (atkBreed === 'ragdoll' && atkStep === 5) ||
-    (atkBreed === 'siamese' && atkStep === 3);
+    (atkBreed === 'siamese' && atkStep === 3) ||
+    (atkBreed === 'munchkin' && atkStep === 2) ||
+    (atkBreed === 'blackcat' && atkStep === 4);
   if (isKickPose) {
     const kickExt = 18 + atkSwing * 22;
     [-1, 1].forEach((lane) => {
@@ -557,7 +634,8 @@ export function drawCat(
     (atkBreed === 'mainecoon' && (atkStep === 2 || atkStep === 5)) ||
     (atkBreed === 'ragdoll' && atkStep === 2) ||
     (atkBreed === 'calico' && atkStep === 3) ||
-    (atkBreed === 'siamese' && (atkStep === 2 || atkStep === 5));
+    (atkBreed === 'siamese' && (atkStep === 2 || atkStep === 5)) ||
+    (atkBreed === 'blackcat' && (atkStep === 2 || atkStep === 5));
   const isTuckedPaws =
     isKickPose ||
     (atkBreed === 'tabby' && atkStep === 3) ||
@@ -1272,6 +1350,22 @@ function drawCatHead(
     ctx.arc(-4, 10, 4.5, 0, Math.PI * 2);
     ctx.arc(17, -4, 4, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  // Trippy Catnip Cloud effect: floating hearts & emerald mint swirls above head!
+  if (pose.catnipDizzy) {
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    const bob1 = Math.sin(pose.time * 9) * 4;
+    const bob2 = Math.cos(pose.time * 11) * 4;
+    ctx.fillStyle = '#EC4899';
+    ctx.fillText('❤', -10 + bob1, -r - 12);
+    ctx.fillStyle = '#10B981';
+    ctx.fillText('🌿', 12 - bob2, -r - 16);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillText('★', 0, -r - 22 + bob1 * 0.5);
     ctx.restore();
   }
 
@@ -2001,9 +2095,10 @@ export function drawCatPortrait(
   }
 }
 
-export function drawCucumber(ctx: CanvasRenderingContext2D, x: number, y: number, rot = 0): void {
+export function drawCucumber(ctx: CanvasRenderingContext2D, x: number, y: number, rot = 0, scale = 1): void {
   ctx.save();
   ctx.translate(x, y);
+  ctx.scale(scale, scale);
   ctx.rotate(rot);
   ctx.fillStyle = '#16A34A';
   ctx.strokeStyle = INK;
@@ -2012,12 +2107,57 @@ export function drawCucumber(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.ellipse(0, 0, 22, 8.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // Cucumber bumps
+  // Cucumber highlight & bumps
   ctx.fillStyle = '#86EFAC';
   for (let i = -12; i <= 12; i += 6) {
     ctx.beginPath();
-    ctx.arc(i, -2, 1.6, 0, Math.PI * 2);
+    ctx.arc(i, -2, 1.8, 0, Math.PI * 2);
     ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawCatnipCloud(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  time: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  // Psychedelic swirling mint-green catnip mist zone!
+  const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, radius);
+  grad.addColorStop(0, 'rgba(16, 185, 129, 0.56)');
+  grad.addColorStop(0.65, 'rgba(52, 211, 153, 0.34)');
+  grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, radius, radius * 0.52, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pulsing outer ring
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.78)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([10, 7]);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, radius * 0.94, radius * 0.46, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Floating catnip puffs, leaves & trippy hearts!
+  for (let i = 0; i < 6; i++) {
+    const a = time * 1.9 + i * 1.05;
+    const px = Math.cos(a) * (radius * 0.58);
+    const py = Math.sin(a) * (radius * 0.25) - 18 - Math.abs(Math.sin(time * 3 + i)) * 26;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(110, 231, 183, 0.65)' : 'rgba(244, 114, 182, 0.72)';
+    ctx.beginPath();
+    ctx.arc(px, py, 12 + (i % 3) * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = i % 2 === 0 ? '#065F46' : '#BE185D';
+    ctx.fillText(i % 2 === 0 ? '🌿' : '❤', px, py + 5);
   }
   ctx.restore();
 }
