@@ -102,16 +102,18 @@ const state: AppState = {
   guestNextPick: null,
 };
 
-// Fetch host LAN IP for easy Wi-Fi friend invite link!
-void fetch('/api/lan-ip')
-  .then((r) => r.json())
-  .then((d: { ips?: string[] }) => {
-    if (d.ips && d.ips.length > 0) {
-      state.lanIp = d.ips[0];
-      if (state.screen === 'lobby' && state.mode === 'online') render();
-    }
-  })
-  .catch(() => {});
+// Fetch host LAN IP only when running locally (skip on GitHub Pages / cloud static hosts!)
+if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+  void fetch('/api/lan-ip')
+    .then((r) => r.json())
+    .then((d: { ips?: string[] }) => {
+      if (d.ips && d.ips.length > 0) {
+        state.lanIp = d.ips[0];
+        if (state.screen === 'lobby' && state.mode === 'online') render();
+      }
+    })
+    .catch(() => {});
+}
 
 function syncOnlineLobby(): void {
   if (state.mode !== 'online' || !net.peerConnected) return;
@@ -943,7 +945,9 @@ function buildInviteUrl(code: string): string {
     state.lanIp && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')
       ? `${state.lanIp}:${location.port || '5173'}`
       : location.host;
-  return `${location.protocol}//${host}/?room=${code}`;
+  const cleanPath = location.pathname.replace(/index\.html$/i, '');
+  const basePath = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`;
+  return `${location.protocol}//${host}${basePath}?room=${code}`;
 }
 
 function renderOnlineRoomBar(): string {
@@ -964,7 +968,7 @@ function renderOnlineRoomBar(): string {
     <section class="online-bar">
       <span class="strip-label" style="background:${net.role === 'host' ? 'var(--p1)' : 'var(--p2)'};color:#fff;">${
         net.role === 'host' ? '房主 P1' : '好友 P2'
-      }</span>
+      } ${net.isCloudRelay ? '· ☁跨网云' : '· 📶局域网'}</span>
       <span class="room-code-badge">房号 ${net.roomCode}</span>
       <span class="online-status-pill ${net.peerConnected ? 'connected' : ''}">${
         escapeHtml(state.onlineStatus || (net.peerConnected ? '已连接好友' : '等待好友加入...'))

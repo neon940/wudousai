@@ -154,6 +154,7 @@ function wudousaiMultiplayerPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [wudousaiMultiplayerPlugin()],
   server: {
     host: true,
