@@ -180,14 +180,14 @@ export const BREEDS: BreedSpec[] = [
       accent: '#DC2626',
     },
     defaultAppearance: {
-      bodyType: 'standard',
-      pattern: 'tabby',
-      primaryColor: '#7A6758',
-      secondaryColor: '#3A2E26',
-      earStyle: 'big',
+      bodyType: 'giant',
+      pattern: 'smoke',
+      primaryColor: '#3B404A',
+      secondaryColor: '#DCE4F0',
+      earStyle: 'lynx',
       eyeStyle: 'fierce',
       eyeColor: '#F59E0B',
-      tailStyle: 'fluffy',
+      tailStyle: 'puffed',
       accessory: 'none',
     },
   },
@@ -642,6 +642,7 @@ export const BODY_OPTIONS: { id: BodyType; label: string }[] = [
   { id: 'chubby', label: '圆滚胖橘' },
   { id: 'long', label: '细长猫条' },
   { id: 'munchkin', label: '矮脚短腿' },
+  { id: 'giant', label: '🦁 缅因巨身' },
 ];
 
 export const PATTERN_OPTIONS: { id: FurPattern; label: string }[] = [
@@ -651,6 +652,7 @@ export const PATTERN_OPTIONS: { id: FurPattern; label: string }[] = [
   { id: 'calico', label: '三花' },
   { id: 'tabby', label: '虎斑狸花' },
   { id: 'siamese', label: '重点挖煤' },
+  { id: 'smoke', label: '🌫 黑烟银渐变' },
 ];
 
 export const EAR_OPTIONS: { id: EarStyle; label: string }[] = [
@@ -658,6 +660,7 @@ export const EAR_OPTIONS: { id: EarStyle; label: string }[] = [
   { id: 'folded', label: '折耳' },
   { id: 'big', label: '大招风耳' },
   { id: 'notched', label: '战损缺耳' },
+  { id: 'lynx', label: '✨ 猞猁耳簇' },
 ];
 
 export const EYE_OPTIONS: { id: EyeStyle; label: string }[] = [
@@ -690,6 +693,8 @@ export const FUR_SWATCHES = [
   '#EE8F35',
   '#F7F7F5',
   '#26282E',
+  '#3B404A',
+  '#DCE4F0',
   '#9C8D79',
   '#7A6758',
   '#FAF5EE',

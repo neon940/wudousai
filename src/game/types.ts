@@ -16,9 +16,9 @@ export type ArenaId =
   | 'midnight_alley'
   | 'winter_snow';
 
-export type BodyType = 'chubby' | 'standard' | 'long' | 'munchkin';
-export type FurPattern = 'solid' | 'bicolor' | 'cow' | 'calico' | 'tabby' | 'siamese';
-export type EarStyle = 'pointed' | 'folded' | 'big' | 'notched';
+export type BodyType = 'chubby' | 'standard' | 'long' | 'munchkin' | 'giant';
+export type FurPattern = 'solid' | 'bicolor' | 'cow' | 'calico' | 'tabby' | 'siamese' | 'smoke';
+export type EarStyle = 'pointed' | 'folded' | 'big' | 'notched' | 'lynx';
 export type EyeStyle = 'round' | 'fierce' | 'heterochromia' | 'squint' | 'dot';
 export type TailStyle = 'fluffy' | 'whip' | 'bobtail' | 'puffed';
 export type AccessoryId =

@@ -53,6 +53,8 @@ function bodyMetrics(bodyType: CatAppearance['bodyType']) {
       return { bw: 38, bh: 18, legH: 17, headR: 19, headX: 28, headY: -18 };
     case 'munchkin':
       return { bw: 32, bh: 22, legH: 7, headR: 21, headX: 22, headY: -15 };
+    case 'giant':
+      return { bw: 39, bh: 25, legH: 17, headR: 21.5, headX: 28, headY: -22 };
     default:
       return { bw: 32, bh: 22, legH: 15, headR: 20, headX: 23, headY: -21 };
   }
@@ -598,14 +600,14 @@ export function drawCat(
       ctx.restore();
     });
   } else if (isTuckedPaws) {
-    drawLeg(ctx, appearance.primaryColor, m.bw * 0.44, -m.legH - 2, m.legH * 0.72, -12, pose);
+    drawLeg(ctx, frontLegCol, m.bw * 0.44, -m.legH - 2, m.legH * 0.72, -12, pose);
   } else if (isSwiping) {
     const swing = Math.sin(Math.min(1, pose.animPhase) * Math.PI);
     ctx.save();
     ctx.translate(m.bw * 0.55, bodyY + 2);
     const reach = (atkBreed === 'mainecoon' ? 32 : 26) + swing * 12;
     ctx.rotate(atkStep === 1 ? -0.1 + swing * 0.15 : atkBreed === 'calico' && atkStep === 2 ? -0.85 + swing * 1.4 : -0.45 + swing * 0.9);
-    ctx.fillStyle = appearance.pattern === 'bicolor' ? appearance.secondaryColor : appearance.primaryColor;
+    ctx.fillStyle = appearance.pattern === 'bicolor' || appearance.pattern === 'siamese' ? appearance.secondaryColor : appearance.primaryColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
@@ -622,12 +624,18 @@ export function drawCat(
     }
     ctx.restore();
   } else {
-    drawLeg(ctx, appearance.primaryColor, m.bw * 0.58, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 10, pose);
+    drawLeg(ctx, frontLegCol, m.bw * 0.58, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 10, pose);
   }
 
   // 5. Cone accessory behind head if wearing cone of shame
   const headX = m.headX + (isSwiping ? 4 : 0);
   const headY = bodyY + m.headY + 12 + (pose.state === 'hurt' ? -3 : 0);
+
+  // Iconic Maine Coon shaggy Lion Mane / Chest Ruff (for giant body or smoke coat!)
+  if (appearance.bodyType === 'giant' || appearance.pattern === 'smoke') {
+    drawLionMane(ctx, appearance, headX - 7, headY + 13, m.headR);
+  }
+
   if (appearance.accessory === 'cone') {
     ctx.save();
     ctx.translate(headX - 8, headY + 6);
@@ -861,17 +869,25 @@ function drawTail(
       ctx.lineWidth = width;
       ctx.strokeStyle = '#232428';
       ctx.stroke();
+    } else if (appearance.pattern === 'smoke') {
+      // Silvery-ash smoke plume highlight along lush Maine Coon tail!
+      ctx.beginPath();
+      ctx.moveTo(-3, -2);
+      ctx.bezierCurveTo(-21, -8, -26, -30, -14, -40);
+      ctx.lineWidth = Math.max(4, width * 0.45);
+      ctx.strokeStyle = appearance.secondaryColor;
+      ctx.stroke();
     }
     if (puffed) {
-      // Spiky bottle-brush tufts
+      // Crisp comic bottle-brush fur tufts along the outer curve (matching manga ink weight!)
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       for (let i = 0; i < 4; i++) {
-        const px = -14 - i * 4;
+        const px = -16 - i * 3.5;
         const py = -12 - i * 8;
         ctx.beginPath();
-        ctx.moveTo(px - 6, py - 2);
-        ctx.lineTo(px - 12, py - 6);
+        ctx.moveTo(px - 5, py - 1);
+        ctx.lineTo(px - 10, py - 4);
         ctx.stroke();
       }
     }
@@ -925,7 +941,63 @@ function drawBodyPattern(
     ctx.ellipse(cx - 8, cy - 4, bw * 0.7, bh * 0.7, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
+  } else if (a.pattern === 'smoke') {
+    // Luxury Black-Smoke Maine Coon: silvery-ash smoky flanks & belly gradient + dark spine mantle!
+    const smokeGrad = ctx.createLinearGradient(cx, cy - bh, cx, cy + bh);
+    smokeGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
+    smokeGrad.addColorStop(0.42, 'rgba(15, 23, 42, 0)');
+    smokeGrad.addColorStop(0.72, a.secondaryColor);
+    smokeGrad.addColorStop(1, a.secondaryColor);
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = smokeGrad;
+    ctx.fillRect(cx - bw - 2, cy - bh - 2, bw * 2 + 4, bh * 2 + 4);
+    ctx.globalAlpha = 0.48;
+    ctx.fillStyle = a.secondaryColor;
+    ctx.beginPath();
+    ctx.ellipse(cx + bw * 0.42, cy + bh * 0.16, bw * 0.56, bh * 0.72, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
+}
+
+function drawLionMane(
+  ctx: CanvasRenderingContext2D,
+  a: CatAppearance,
+  mx: number,
+  my: number,
+  headR: number,
+): void {
+  // Lush smooth-curved Maine Coon Lion Mane / Chest Ruff (soft cloud-like fur plumes, zero sharp paper angles!)
+  ctx.save();
+  ctx.translate(mx, my);
+  const maneCol = a.secondaryColor || '#DCE4F0';
+  ctx.fillStyle = maneCol;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.lineJoin = 'round';
+  const r = headR * 1.05;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.72, -r * 0.48);
+  ctx.quadraticCurveTo(-r * 1.16, -r * 0.14, -r * 0.94, r * 0.24);
+  ctx.quadraticCurveTo(-r * 1.04, r * 0.68, -r * 0.56, r * 0.72);
+  ctx.quadraticCurveTo(-r * 0.3, r * 1.08, 0.08 * r, r * 0.9);
+  ctx.quadraticCurveTo(r * 0.44, r * 1.12, r * 0.66, r * 0.74);
+  ctx.quadraticCurveTo(r * 1.14, r * 0.58, r * 0.96, r * 0.14);
+  ctx.quadraticCurveTo(r * 1.16, -r * 0.24, r * 0.64, -r * 0.56);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Soft layered fur wave detail on the chest ruff
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.42, r * 0.24);
+  ctx.quadraticCurveTo(-r * 0.12, r * 0.52, r * 0.16, r * 0.32);
+  ctx.moveTo(r * 0.18, r * 0.34);
+  ctx.quadraticCurveTo(r * 0.44, r * 0.54, r * 0.62, r * 0.28);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawCatHead(
@@ -976,6 +1048,32 @@ function drawCatHead(
   // Ears
   drawEar(ctx, a, -r * 0.56, -r * 0.65, -1, airplane);
   drawEar(ctx, a, r * 0.45, -r * 0.68, 1, airplane);
+
+  // Subtle fluffy Maine Coon cheek puffs (cleanly tucked at cheek sides — never colliding with chest lion mane!)
+  if (a.bodyType === 'giant' || a.pattern === 'smoke') {
+    ctx.save();
+    ctx.fillStyle = a.primaryColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    // Left fluffy mutton-chop cheek tuft
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.88, -r * 0.16);
+    ctx.quadraticCurveTo(-r * 1.32, r * 0.06, -r * 1.14, r * 0.34);
+    ctx.quadraticCurveTo(-r * 1.24, r * 0.58, -r * 0.72, r * 0.64);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Right subtle fluffy cheek tuft
+    ctx.beginPath();
+    ctx.moveTo(r * 0.88, -r * 0.1);
+    ctx.quadraticCurveTo(r * 1.26, r * 0.12, r * 1.06, r * 0.44);
+    ctx.quadraticCurveTo(r * 0.92, r * 0.64, r * 0.65, r * 0.62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Head shape
   ctx.beginPath();
@@ -1028,6 +1126,19 @@ function drawCatHead(
     ctx.moveTo(6, -r * 0.85);
     ctx.lineTo(6, -r * 0.45);
     ctx.stroke();
+  } else if (a.pattern === 'smoke') {
+    // Iconic Black-Smoke Maine Coon silvery chin/muzzle & soft smoky eye-rim highlights!
+    ctx.fillStyle = a.secondaryColor;
+    ctx.globalAlpha = 0.86;
+    ctx.beginPath();
+    ctx.ellipse(5, r * 0.48, r * 0.72, r * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Subtle silver cheek wisps
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.62, r * 0.25, r * 0.48, r * 0.42, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 
@@ -1042,8 +1153,8 @@ function drawCatHead(
   const blink = pose.state === 'idle' && Math.sin(pose.time * 2.1) > 0.96;
   drawEyes(ctx, a, pose, blink);
 
-  // Cute pink nose & mouth
-  ctx.fillStyle = '#F472B6';
+  // Cute pink nose (or regal dark lion nose for Black-Smoke Maine Coon!) & mouth
+  ctx.fillStyle = a.pattern === 'smoke' ? '#1E293B' : '#F472B6';
   ctx.beginPath();
   ctx.moveTo(4, 2);
   ctx.lineTo(9, 2);
@@ -1182,8 +1293,8 @@ function drawEar(
   if (a.earStyle === 'folded') rot = side * 1.15;
   ctx.rotate(rot);
 
-  const h = a.earStyle === 'big' ? 19 : a.earStyle === 'folded' ? 11 : 14;
-  const w = a.earStyle === 'big' ? 9 : 7.5;
+  const h = a.earStyle === 'lynx' ? 20 : a.earStyle === 'big' ? 19 : a.earStyle === 'folded' ? 11 : 14;
+  const w = a.earStyle === 'lynx' ? 8.5 : a.earStyle === 'big' ? 9 : 7.5;
 
   ctx.fillStyle =
     a.pattern === 'calico'
@@ -1210,14 +1321,33 @@ function drawEar(
   ctx.fill();
   ctx.stroke();
 
-  // Inner pink ear
-  ctx.fillStyle = '#FBCFE8';
+  // Inner ear (fluffy silver-white furnishings for Maine Coon lynx ears, pink for others!)
+  ctx.fillStyle = a.earStyle === 'lynx' ? (a.secondaryColor || '#E2E8F0') : '#FBCFE8';
   ctx.beginPath();
   ctx.moveTo(-w * 0.5, 2);
-  ctx.lineTo(0, -h * 0.55);
+  ctx.lineTo(0, -h * 0.58);
   ctx.lineTo(w * 0.45, 2);
   ctx.closePath();
   ctx.fill();
+
+  // Iconic Maine Coon Lynx Ear Tip Tufts (clean tapered manga plume tufts — sleek & unclipped!)
+  if (a.earStyle === 'lynx') {
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.moveTo(-2.2, -h + 2);
+    ctx.quadraticCurveTo(side * 1.2, -h - 4.5, side * 4.2, -h - 6.8);
+    ctx.quadraticCurveTo(side * 2.5, -h - 1.5, 2.2, -h + 2.5);
+    ctx.closePath();
+    ctx.fill();
+    // Fluffy silver ear-interior furnishings peeking out
+    ctx.strokeStyle = a.secondaryColor || '#E2E8F0';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.18, -h * 0.18);
+    ctx.lineTo(side * (w * 0.65), -h * 0.34);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -1842,8 +1972,13 @@ export function drawCatPortrait(
   ctx.fillStyle = frozen ? '#BAE6FD' : facing > 0 ? '#FEE2E2' : '#DBEAFE';
   ctx.fillRect(0, 0, size, size);
 
-  ctx.translate(size / 2, size / 2 + 6);
-  ctx.scale(facing * (size / 54), size / 54);
+  const tallHead = appearance.earStyle === 'lynx' || appearance.accessory === 'pharaoh_crown' || appearance.bodyType === 'giant';
+  ctx.translate(size / 2, size / 2 + (tallHead ? 10 : 6));
+  const pScale = (size / 54) * (tallHead ? 0.84 : 1);
+  ctx.scale(facing * pScale, pScale);
+  if (appearance.bodyType === 'giant' || appearance.pattern === 'smoke') {
+    drawLionMane(ctx, appearance, -6, 13, 18);
+  }
   drawCatHead(ctx, appearance, -4, 0, 19, {
     facing: 1,
     time,
