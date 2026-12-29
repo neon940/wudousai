@@ -1,0 +1,1774 @@
+import type { BreedId, CatAppearance } from './types';
+
+export interface CatPose {
+  facing: 1 | -1;
+  time: number;
+  state:
+    | 'idle'
+    | 'run'
+    | 'attack'
+    | 'skill'
+    | 'ultimate'
+    | 'hurt'
+    | 'stun'
+    | 'bitten'
+    | 'chewing'
+    | 'panting'
+    | 'knockdown'
+    | 'ko'
+    | 'victory';
+  animPhase: number;
+  breedId?: BreedId; // Each of the 7 cats has its own bespoke 5-hit PA martial-arts choreography!
+  comboStep?: number; // 1..5 distinct normal-attack choreography!
+  scaleX?: number;
+  scaleY?: number;
+  liquid?: boolean;
+  puffed?: boolean;
+  airplaneEars?: boolean;
+  hitFlash?: number;
+  superArmor?: boolean;
+  invuln?: boolean;
+  overclock?: boolean; // OrangeBrain crit buff
+  staticCharge?: number; // Ragdoll static 0..1
+  inBox?: boolean; // Tabby box mode
+  calicoSoul?: -1 | 0 | 1 | 2; // Calico tri-soul aura: 0 Orange ATK, 1 Black SPD, 2 White Shield
+  pancake?: boolean; // Flattened into a hilarious flat Cat Pancake (猫饼) by Dayun Truck!
+  whirled?: number; // Spinning wildly in Big Dog's Bruce Tornado head-thrash (布鲁斯大旋风)!
+  boxTrapped?: boolean; // Giant parcel box jammed on head by Box Drop summon!
+  laserHypno?: boolean; // Huge dilated obsessed eyes chasing laser dot!
+  stiffDingDongJi?: boolean; // Rigid stiff KO "叮咚基" posture!
+  winterIceBlock?: boolean; // Winter snow giant crystal ice block around 叮咚基!
+  gumBubble?: number; // 0..1 growing pink bubblegum balloon while chewing to heal!
+  gumSplat?: boolean; // Pink bubblegum splattered on face if interrupted!
+}
+
+const INK = '#1D1815';
+
+function bodyMetrics(bodyType: CatAppearance['bodyType']) {
+  switch (bodyType) {
+    case 'chubby':
+      return { bw: 36, bh: 28, legH: 13, headR: 22, headX: 22, headY: -22 };
+    case 'long':
+      return { bw: 38, bh: 18, legH: 17, headR: 19, headX: 28, headY: -18 };
+    case 'munchkin':
+      return { bw: 32, bh: 22, legH: 7, headR: 21, headX: 22, headY: -15 };
+    default:
+      return { bw: 32, bh: 22, legH: 15, headR: 20, headX: 23, headY: -21 };
+  }
+}
+
+export function drawCat(
+  ctx: CanvasRenderingContext2D,
+  appearance: CatAppearance,
+  x: number,
+  y: number,
+  scale: number,
+  pose: CatPose,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Blink flicker when invulnerable
+  if (pose.invuln && Math.floor(pose.time * 24) % 2 === 0) {
+    ctx.globalAlpha = 0.55;
+  }
+
+  const m = bodyMetrics(appearance.bodyType);
+  const liquid = Boolean(pose.liquid);
+
+  // Subtle idle breathing / squash-stretch
+  let sx = (pose.scaleX ?? 1) * scale;
+  let sy = (pose.scaleY ?? 1) * scale;
+  if (pose.pancake) {
+    // Squashed paper-flat into a comical Cat Pancake (大运压成猫饼!)
+    sx *= 1.62;
+    sy *= 0.34;
+  } else if (liquid) {
+    sx *= 1.32;
+    sy *= 0.56;
+  } else if (pose.state === 'idle') {
+    const breath = Math.sin(pose.time * 4.5) * 0.03;
+    sx *= 1 - breath * 0.5;
+    sy *= 1 + breath;
+  } else if (pose.state === 'panting') {
+    const pant = Math.sin(pose.time * 11) * 0.06;
+    sx *= 1.12 + pant;
+    sy *= 0.78 - pant;
+  } else if (pose.state === 'chewing') {
+    const chew = Math.sin(pose.time * 15) * 0.05;
+    sx *= 1 + chew;
+    sy *= 1 - chew * 0.6;
+  } else if (pose.state === 'knockdown') {
+    sx *= 1.18;
+    sy *= 0.68;
+  } else if (pose.state === 'ko' || pose.stiffDingDongJi) {
+    // Hilarious stiff rigid upside-down / board-stiff "叮咚基" KO posture!
+    ctx.translate(0, -24 * scale);
+    ctx.rotate(pose.facing * -2.85);
+    ctx.translate(0, 14 * scale);
+  }
+
+  // Bruce Tornado head-thrash spin when bitten by Big Dog!
+  if ((pose.whirled ?? 0) > 0) {
+    ctx.translate(Math.sin(pose.time * 34) * 28 * scale, -26 * scale);
+    ctx.rotate(Math.sin(pose.time * 28) * 1.15);
+    ctx.translate(0, 22 * scale);
+  }
+
+  // Bespoke 5-hit Normal Attack choreography per Cat Breed (7 cats × 5 distinct moves)!
+  const atkStep = pose.state === 'attack' ? (pose.comboStep ?? 1) : 0;
+  const atkBreed = pose.breedId ?? 'tabby';
+  const atkSwing = Math.sin(Math.min(1, pose.animPhase) * Math.PI);
+  if (atkStep > 0) {
+    if (atkBreed === 'orange') {
+      // 🍊 大橘重装: 1A重掌 -> 2A肚腩顶撞 -> 3A坐地泰山震 -> 4A橘球滚翻 -> 5A十斤大坐重压!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 10 * scale, 0);
+        ctx.rotate(pose.facing * atkSwing * 0.16);
+      } else if (atkStep === 2) {
+        // Big puffed belly thrust!
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 4 * scale);
+        sx *= 1 + atkSwing * 0.28;
+        sy *= 1 + atkSwing * 0.14;
+        ctx.rotate(pose.facing * -0.22 * atkSwing);
+      } else if (atkStep === 3) {
+        // Heavy sumo butt-drop slam!
+        ctx.translate(0, -Math.max(0, 0.5 - pose.animPhase) * 34 * scale);
+        sx *= 1 + atkSwing * 0.3;
+        sy *= 1 - atkSwing * 0.25;
+      } else if (atkStep === 4) {
+        // Curled chubby orange barrel roll!
+        ctx.translate(pose.facing * atkSwing * 14 * scale, -24 * scale);
+        ctx.rotate(pose.facing * pose.animPhase * Math.PI * 2);
+        ctx.translate(0, 24 * scale);
+      } else {
+        // 5A Ten-pound Sumo Meteor Slam!
+        ctx.translate(pose.facing * atkSwing * 12 * scale, -Math.sin(pose.animPhase * Math.PI) * 32 * scale);
+        sx *= 1.24;
+        sy *= 0.88;
+        ctx.rotate(pose.facing * (pose.animPhase > 0.5 ? 0.25 : -0.35));
+      }
+    } else if (atkBreed === 'cow') {
+      // 🐄 疯批奶牛: 1A极速快爪 -> 2A乱抓三连 -> 3A疯转陀螺 -> 4A瞬步反划 -> 5A午夜下劈!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 14 * scale, 0);
+        ctx.rotate(pose.facing * 0.2);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * (10 + Math.sin(pose.time * 55) * 6) * scale, -atkSwing * 8 * scale);
+        ctx.rotate(pose.facing * (-0.18 + Math.sin(pose.time * 48) * 0.24));
+      } else if (atkStep === 3) {
+        // Frantic 720° 3AM Zoomies Spinning Top!
+        ctx.translate(0, -14 * scale);
+        const spin = Math.cos(pose.animPhase * Math.PI * 4);
+        sx *= Math.abs(spin) < 0.25 ? 0.25 : Math.abs(spin);
+        if (spin < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        // Flicker backstab slash!
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -10 * scale);
+        ctx.rotate(pose.facing * -0.45);
+      } else {
+        // 5A Overhead Midnight Cleave!
+        ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 16 * scale);
+        ctx.rotate(pose.facing * (-0.75 + pose.animPhase * 1.45));
+      }
+    } else if (atkBreed === 'mainecoon') {
+      // 🦁 缅因巨兽: 1A霸王长爪 -> 2A反手裂空 -> 3A巨尾砸地 -> 4A雄狮冲肩 -> 5A百兽三爪重劈!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 12 * scale, -4 * scale);
+        ctx.rotate(pose.facing * 0.14);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -8 * scale);
+        ctx.rotate(pose.facing * (-0.3 + pose.animPhase * 0.65));
+      } else if (atkStep === 3) {
+        // Giant heavy tail floor-slam!
+        ctx.translate(pose.facing * 6 * scale, -atkSwing * 16 * scale);
+        ctx.rotate(pose.facing * (0.4 - pose.animPhase * 0.9));
+      } else if (atkStep === 4) {
+        // Lion Shoulder Tackle!
+        ctx.translate(pose.facing * atkSwing * 24 * scale, -6 * scale);
+        sx *= 1.18;
+        ctx.rotate(pose.facing * 0.26);
+      } else {
+        // 5A Apex Lion Ground-Rend Slash!
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 22 * scale);
+        sx *= 1.15;
+        sy *= 1.12;
+        ctx.rotate(pose.facing * (-0.55 + pose.animPhase * 1.05));
+      }
+    } else if (atkBreed === 'ragdoll') {
+      // 🎀 布偶仙女: 1A轻拍 -> 2A静电双爪 -> 3A仙女芭蕾转圈 -> 4A甩尾小毛球 -> 5A静电雷鸣推掌!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 8 * scale, -atkSwing * 4 * scale);
+        ctx.rotate(pose.facing * -0.08);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 11 * scale, -atkSwing * 7 * scale);
+        ctx.rotate(pose.facing * 0.16);
+      } else if (atkStep === 3) {
+        // Graceful ballerina twirl!
+        ctx.translate(0, -atkSwing * 14 * scale);
+        const twirl = Math.cos(pose.animPhase * Math.PI * 2);
+        sx *= Math.abs(twirl) < 0.3 ? 0.3 : Math.abs(twirl);
+        if (twirl < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        // Elegant tail-flick hairball cast!
+        ctx.translate(-pose.facing * atkSwing * 8 * scale, -atkSwing * 8 * scale);
+        ctx.rotate(pose.facing * -0.24 * atkSwing);
+      } else {
+        // 5A Fairy Static Burst Push!
+        ctx.translate(-pose.facing * atkSwing * 6 * scale, -atkSwing * 12 * scale);
+        sx *= 1 + atkSwing * 0.16;
+        sy *= 1 + atkSwing * 0.16;
+      }
+    } else if (atkBreed === 'sphynx') {
+      // 👽 无毛斯芬克斯: 1A滑溜耳光 -> 2A扁平液态扫腿 -> 3A贴地蛇形滑铲 -> 4A金眼凝视闪 -> 5A法老金刃抽脸!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 12 * scale, 0);
+        ctx.rotate(pose.facing * 0.15);
+      } else if (atkStep === 2 || atkStep === 3) {
+        // Ultra-slick flat liquid low slide!
+        ctx.translate(pose.facing * atkSwing * (atkStep === 3 ? 24 : 15) * scale, 4 * scale);
+        sx *= 1.38;
+        sy *= 0.52;
+      } else if (atkStep === 4) {
+        // Floating eerie Pharaoh glare!
+        ctx.translate(0, -atkSwing * 16 * scale);
+        ctx.rotate(pose.facing * -0.15);
+      } else {
+        // 5A Golden Pharaoh Crescent Chop!
+        ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 12 * scale);
+        ctx.rotate(pose.facing * (-0.5 + pose.animPhase * 1.1));
+      }
+    } else if (atkBreed === 'calico') {
+      // 🪙 三花大姐头: 1A正手耳光 -> 2A傲娇反手扇 -> 3A招财猫狂招连拍 -> 4A甩招财小铜钱 -> 5A女王空翻爆金币踢!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 10 * scale, 0);
+        ctx.rotate(pose.facing * 0.16);
+      } else if (atkStep === 2) {
+        // Sassy backhand head-toss slap!
+        ctx.translate(pose.facing * atkSwing * 13 * scale, -atkSwing * 5 * scale);
+        ctx.rotate(pose.facing * -0.24 * atkSwing);
+      } else if (atkStep === 3) {
+        // Classic Maneki-Neko frantic paw beckoning stance!
+        ctx.translate(pose.facing * 6 * scale, -Math.abs(Math.sin(pose.time * 36)) * 8 * scale);
+        ctx.rotate(pose.facing * -0.18);
+      } else if (atkStep === 4) {
+        // Chic coin-flick flourish!
+        ctx.translate(-pose.facing * atkSwing * 6 * scale, -atkSwing * 6 * scale);
+        ctx.rotate(pose.facing * -0.22);
+      } else {
+        // 5A Royal High Backflip Gold-Coin Kick!
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -26 * scale);
+        ctx.rotate(pose.facing * (-0.3 - pose.animPhase * Math.PI * 1.85));
+        ctx.translate(0, 22 * scale);
+      }
+    } else {
+      // 🐯 中华狸花 (default): 1A咏春直拳 -> 2A双爪X斩 -> 3A360°神龙扫尾 -> 4A倒挂兔子蹬鹰 -> 5A功夫烈焰飞踹!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 8 * scale, 0);
+        ctx.rotate(pose.facing * atkSwing * 0.14);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 12 * scale, -atkSwing * 5 * scale);
+        ctx.rotate(pose.facing * (-0.16 + pose.animPhase * 0.42));
+      } else if (atkStep === 3) {
+        ctx.translate(0, -atkSwing * 8 * scale);
+        const spinFlip = Math.cos(pose.animPhase * Math.PI * 2);
+        sx *= Math.abs(spinFlip) < 0.28 ? 0.28 : Math.abs(spinFlip);
+        if (spinFlip < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        ctx.translate(0, -28 * scale);
+        ctx.rotate(pose.facing * (-0.5 - pose.animPhase * Math.PI * 1.65));
+        ctx.translate(0, 24 * scale);
+      } else {
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -18 * scale);
+        ctx.rotate(pose.facing * -0.52);
+        ctx.translate(0, 14 * scale);
+      }
+    }
+  }
+
+  ctx.scale(pose.facing * sx, sy);
+
+  // Super armor golden aura
+  if (pose.superArmor) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
+    ctx.lineWidth = 4;
+    ctx.shadowColor = '#F59E0B';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.ellipse(4, -22, m.bw + 16, m.bh + 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Overclock orange crit aura
+  if (pose.overclock) {
+    ctx.save();
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.ellipse(4, -22, m.bw + 13, m.bh + 15, pose.time * 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Calico tri-soul aura ring (0=Orange ATK, 1=Black SPD, 2=White Gold Shield)
+  if (pose.calicoSoul !== undefined && pose.calicoSoul >= 0) {
+    ctx.save();
+    const soulColor =
+      pose.calicoSoul === 0 ? '#F97316' : pose.calicoSoul === 1 ? '#1E293B' : '#FACC15';
+    ctx.strokeStyle = soulColor;
+    ctx.lineWidth = 3;
+    ctx.setLineDash(pose.calicoSoul === 1 ? [8, 5] : [4, 4]);
+    ctx.beginPath();
+    ctx.ellipse(2, -22, m.bw + 11, m.bh + 12, pose.time * (pose.calicoSoul === 1 ? 6 : 2.5), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Ragdoll static aura sparks
+  if ((pose.staticCharge ?? 0) > 0.35) {
+    ctx.save();
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 2;
+    const sparks = pose.staticCharge! > 0.85 ? 5 : 2;
+    for (let i = 0; i < sparks; i++) {
+      const a = pose.time * 6 + i * 1.4;
+      const rx = Math.cos(a) * (m.bw + 10);
+      const ry = -24 + Math.sin(a) * (m.bh + 8);
+      ctx.beginPath();
+      ctx.moveTo(rx - 4, ry - 3);
+      ctx.lineTo(rx + 2, ry);
+      ctx.lineTo(rx - 2, ry + 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // If Tabby jumped into a cardboard box!
+  if (pose.inBox) {
+    drawCardboardBox(ctx, 0, -4, 1.08);
+    // Cute cat head peeking out top
+    ctx.save();
+    ctx.translate(0, -18);
+    drawCatHead(ctx, appearance, 0, -24, m.headR * 0.95, pose);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  const runCycle = pose.state === 'run' ? pose.time * 16 : 0;
+  const bodyY = -m.legH - m.bh * 0.72;
+
+  // 1. Tail + Bespoke PA Swing Aura per Cat Breed!
+  if (
+    (atkBreed === 'tabby' && atkStep === 3) ||
+    (atkBreed === 'mainecoon' && atkStep === 3) ||
+    (atkBreed === 'cow' && atkStep === 3) ||
+    (atkBreed === 'ragdoll' && atkStep === 3)
+  ) {
+    const auraColor =
+      atkBreed === 'mainecoon'
+        ? '#DC2626'
+        : atkBreed === 'cow'
+          ? '#38BDF8'
+          : atkBreed === 'ragdoll'
+            ? '#EC4899'
+            : '#FACC15';
+    ctx.save();
+    ctx.strokeStyle = auraColor;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(6, bodyY + 4, 64, 18, 0, -0.5, Math.PI * 1.3);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(6, bodyY + 4, 54, 14, 0, -0.2, Math.PI * 1.1);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (atkBreed === 'calico' && atkStep === 3) {
+    // Golden Maneki-Neko lucky rings waving in front!
+    ctx.save();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 3.5;
+    for (let k = 0; k < 2; k++) {
+      ctx.beginPath();
+      ctx.arc(m.bw + 16 + k * 10, bodyY - 8, 12 + k * 7, -0.9, 0.9);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (atkBreed === 'sphynx' && atkStep === 4) {
+    // Eerie golden Pharaoh eye-beams flashing forward!
+    ctx.save();
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(m.headX + 12, bodyY + m.headY + 9);
+    ctx.lineTo(m.headX + 95, bodyY + m.headY - 12);
+    ctx.lineTo(m.headX + 95, bodyY + m.headY + 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  drawTail(ctx, appearance, -m.bw + 4, bodyY - 2, pose);
+
+  // 2. Back legs (Flying / Somersault Kicks for Tabby 4A/5A, Calico 5A, Ragdoll 5A!)
+  const isKickPose =
+    (atkBreed === 'tabby' && (atkStep === 4 || atkStep === 5)) ||
+    (atkBreed === 'calico' && atkStep === 5) ||
+    (atkBreed === 'ragdoll' && atkStep === 5);
+  if (isKickPose) {
+    const kickExt = 18 + atkSwing * 22;
+    [-1, 1].forEach((lane) => {
+      ctx.save();
+      ctx.translate(m.bw * 0.45, bodyY + 4 + lane * 6);
+      ctx.rotate(atkStep === 5 ? 0.12 : -0.35 + lane * 0.25);
+      ctx.fillStyle = appearance.pattern === 'bicolor' ? appearance.secondaryColor : appearance.primaryColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(0, -6, kickExt, 12, 6);
+      ctx.fill();
+      ctx.stroke();
+      if (atkStep === 5) {
+        ctx.strokeStyle =
+          atkBreed === 'ragdoll'
+            ? '#EC4899'
+            : atkBreed === 'calico'
+              ? '#FACC15'
+              : lane < 0
+                ? '#F97316'
+                : '#FEF08A';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(kickExt - 4, 0);
+        ctx.lineTo(kickExt + 18, lane * 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  } else {
+    drawLeg(ctx, appearance.primaryColor, -m.bw * 0.56, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 9, pose);
+    drawLeg(ctx, appearance.primaryColor, m.bw * 0.42, -m.legH, m.legH, Math.sin(runCycle) * 9, pose);
+  }
+
+  // Puffed back fur spikes anchored flush onto the curved torso ellipse (drawn behind torso outline!)
+  if (pose.puffed || pose.state === 'skill' || pose.state === 'ultimate') {
+    ctx.save();
+    ctx.fillStyle = appearance.primaryColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = -2; i <= 1; i++) {
+      const sx0 = i * 9 - 2;
+      const ratio = Math.min(0.85, Math.abs(sx0) / m.bw);
+      const baseY = bodyY - m.bh * Math.sqrt(1 - ratio * ratio) + 4;
+      ctx.moveTo(sx0 - 5, baseY);
+      ctx.lineTo(sx0 - 1, baseY - 10);
+      ctx.lineTo(sx0 + 5, baseY);
+    }
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. Torso with clipped fur pattern (MUST re-begin torso ellipse path after restore before stroke!)
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, bodyY, m.bw, m.bh, 0, 0, Math.PI * 2);
+  ctx.fillStyle = appearance.primaryColor;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  drawBodyPattern(ctx, appearance, 0, bodyY, m.bw, m.bh);
+  // Subtle belly shading
+  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  ctx.beginPath();
+  ctx.ellipse(-2, bodyY + m.bh * 0.65, m.bw, m.bh * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Tire tread marks stamped across back when flattened into a Cat Pancake by Dayun Truck!
+  if (pose.pancake) {
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
+    ctx.lineWidth = 4;
+    for (let tx = -m.bw + 8; tx <= m.bw - 8; tx += 12) {
+      ctx.beginPath();
+      ctx.moveTo(tx, bodyY - m.bh);
+      ctx.lineTo(tx + 5, bodyY + m.bh);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // Re-declare exact torso ellipse path so stroke draws ONLY the clean torso outline!
+  ctx.beginPath();
+  ctx.ellipse(0, bodyY, m.bw, m.bh, 0, 0, Math.PI * 2);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Front legs / Attacking martial-arts limbs tailored per Cat Breed!
+  const isSwiping = pose.state === 'attack' || pose.state === 'skill' || pose.state === 'ultimate';
+  drawLeg(ctx, appearance.primaryColor, -m.bw * 0.36, -m.legH, m.legH, Math.sin(runCycle) * 10, pose);
+  const isTwinClaw =
+    (atkBreed === 'tabby' && atkStep === 2) ||
+    (atkBreed === 'cow' && (atkStep === 2 || atkStep === 5)) ||
+    (atkBreed === 'mainecoon' && (atkStep === 2 || atkStep === 5)) ||
+    (atkBreed === 'ragdoll' && atkStep === 2) ||
+    (atkBreed === 'calico' && atkStep === 3);
+  const isTuckedPaws =
+    isKickPose ||
+    (atkBreed === 'tabby' && atkStep === 3) ||
+    (atkBreed === 'orange' && atkStep >= 2) ||
+    (atkBreed === 'sphynx' && (atkStep === 2 || atkStep === 3));
+
+  if (isTwinClaw) {
+    // Rapid Twin-Claw Cross / Maneki-Neko Flurry!
+    [-1, 1].forEach((side) => {
+      ctx.save();
+      ctx.translate(m.bw * 0.52, bodyY + side * 5);
+      const angle =
+        atkBreed === 'calico'
+          ? -0.9 + Math.sin(pose.time * 42 + side) * 0.55
+          : side * (-0.55 + atkSwing * 1.15);
+      ctx.rotate(angle);
+      ctx.fillStyle = appearance.pattern === 'bicolor' ? appearance.secondaryColor : appearance.primaryColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      const len = (atkBreed === 'mainecoon' ? 32 : 25) + atkSwing * 13;
+      ctx.beginPath();
+      ctx.roundRect(0, -5, len, 10, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle =
+        atkBreed === 'mainecoon'
+          ? '#FEF08A'
+          : atkBreed === 'calico'
+            ? '#FACC15'
+            : atkBreed === 'ragdoll'
+              ? '#F9A8D4'
+              : '#E0F2FE';
+      ctx.lineWidth = 2.4;
+      for (let c = -1; c <= 1; c++) {
+        ctx.beginPath();
+        ctx.moveTo(len - 1, c * 3.5);
+        ctx.lineTo(len + 9, c * 4.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  } else if (isTuckedPaws) {
+    drawLeg(ctx, appearance.primaryColor, m.bw * 0.44, -m.legH - 2, m.legH * 0.72, -12, pose);
+  } else if (isSwiping) {
+    const swing = Math.sin(Math.min(1, pose.animPhase) * Math.PI);
+    ctx.save();
+    ctx.translate(m.bw * 0.55, bodyY + 2);
+    const reach = (atkBreed === 'mainecoon' ? 32 : 26) + swing * 12;
+    ctx.rotate(atkStep === 1 ? -0.1 + swing * 0.15 : atkBreed === 'calico' && atkStep === 2 ? -0.85 + swing * 1.4 : -0.45 + swing * 0.9);
+    ctx.fillStyle = appearance.pattern === 'bicolor' ? appearance.secondaryColor : appearance.primaryColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(0, -6, reach, 12, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = atkBreed === 'sphynx' && atkStep === 5 ? '#FACC15' : '#FFFFFF';
+    ctx.lineWidth = 2.4;
+    for (let c = -1; c <= 1; c++) {
+      ctx.beginPath();
+      ctx.moveTo(reach - 1, c * 4);
+      ctx.lineTo(reach + 8, c * 5 - 1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else {
+    drawLeg(ctx, appearance.primaryColor, m.bw * 0.58, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 10, pose);
+  }
+
+  // 5. Cone accessory behind head if wearing cone of shame
+  const headX = m.headX + (isSwiping ? 4 : 0);
+  const headY = bodyY + m.headY + 12 + (pose.state === 'hurt' ? -3 : 0);
+  if (appearance.accessory === 'cone') {
+    ctx.save();
+    ctx.translate(headX - 8, headY + 6);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-6, -12);
+    ctx.lineTo(18, -28);
+    ctx.lineTo(24, 24);
+    ctx.lineTo(-6, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. Head + Ears + Face + Accessories
+  drawCatHead(ctx, appearance, headX, headY, m.headR, pose);
+
+  // Bowtie at neck
+  if (appearance.accessory === 'bowtie') {
+    ctx.save();
+    ctx.translate(headX - 6, headY + m.headR - 2);
+    ctx.fillStyle = '#E11D48';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-10, -6);
+    ctx.lineTo(-10, 6);
+    ctx.closePath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(10, -6);
+    ctx.lineTo(10, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FB7185';
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Clean silhouette-fitted white hit flash (never draws a stray square over the background!)
+  if ((pose.hitFlash ?? 0) > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.72, pose.hitFlash!)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, bodyY, m.bw, m.bh, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(headX, headY, m.headR * 1.08, m.headR * 0.96, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  // Stiff KO "叮咚基" comic badge (+ giant sparkling crystal ice block in Winter snow!)
+  if (pose.stiffDingDongJi) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (pose.winterIceBlock) {
+      // Frosted translucent ice block covering the stiff cat!
+      const iceGrad = ctx.createLinearGradient(-56, -96, 56, 12);
+      iceGrad.addColorStop(0, 'rgba(224, 242, 254, 0.74)');
+      iceGrad.addColorStop(0.5, 'rgba(125, 211, 252, 0.54)');
+      iceGrad.addColorStop(1, 'rgba(56, 189, 248, 0.7)');
+      ctx.fillStyle = iceGrad;
+      ctx.strokeStyle = '#0369A1';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(-56, -92, 112, 100, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Diagonal ice shine streaks
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+      ctx.beginPath();
+      ctx.moveTo(-42, -86);
+      ctx.lineTo(-16, -86);
+      ctx.lineTo(-44, -30);
+      ctx.lineTo(-48, -54);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(12, -86);
+      ctx.lineTo(26, -86);
+      ctx.lineTo(-10, 2);
+      ctx.lineTo(-24, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hanging icicles on top edge
+      ctx.fillStyle = '#BAE6FD';
+      ctx.strokeStyle = '#0369A1';
+      ctx.lineWidth = 2;
+      [-36, -12, 14, 36].forEach((ix, idx) => {
+        const ih = idx % 2 === 0 ? 15 : 10;
+        ctx.beginPath();
+        ctx.moveTo(ix - 5, -92);
+        ctx.lineTo(ix, -92 + ih);
+        ctx.lineTo(ix + 5, -92);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      });
+    } else {
+      // Non-winter stiff blue frost/rigor lines
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
+      [-48, 48].forEach((sx) => {
+        ctx.beginPath();
+        ctx.moveTo(sx, -56);
+        ctx.lineTo(sx + Math.sign(sx) * 10, -64);
+        ctx.moveTo(sx, -36);
+        ctx.lineTo(sx + Math.sign(sx) * 12, -36);
+        ctx.stroke();
+      });
+    }
+
+    // Comic stamp badge: ❄ 叮咚基 (僵硬!) ❄
+    ctx.fillStyle = pose.winterIceBlock ? '#0C4A6E' : '#1D1815';
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-50, -118, 100, 25, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E0F2FE';
+    ctx.font = '900 14px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(pose.winterIceBlock ? '❄ 叮咚基 ❄' : '僵硬·叮咚基!', 0, -101);
+    ctx.restore();
+  }
+}
+
+function drawLeg(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  x: number,
+  y: number,
+  h: number,
+  swingX: number,
+  pose: CatPose,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  const rot = pose.state === 'run' ? swingX * 0.045 : pose.state === 'hurt' ? -0.3 : 0;
+  ctx.rotate(rot);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-5, -4, 11, h + 6, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTail(
+  ctx: CanvasRenderingContext2D,
+  appearance: CatAppearance,
+  x: number,
+  y: number,
+  pose: CatPose,
+): void {
+  const wag = Math.sin(pose.time * (pose.state === 'attack' || pose.puffed ? 14 : 5)) * 0.25;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(wag);
+  ctx.strokeStyle = INK;
+  ctx.lineCap = 'round';
+
+  const puffed = appearance.tailStyle === 'puffed' || pose.puffed;
+
+  if (appearance.tailStyle === 'bobtail') {
+    ctx.fillStyle = appearance.secondaryColor;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(-8, -6, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    const width = puffed ? 14 : appearance.tailStyle === 'fluffy' ? 11 : 6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-22, -6, -30, -34, -14, -44);
+    ctx.lineWidth = width + 5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.lineWidth = width;
+    ctx.strokeStyle =
+      appearance.pattern === 'calico'
+        ? '#E87A24'
+        : appearance.pattern === 'siamese' || appearance.pattern === 'cow'
+          ? appearance.secondaryColor
+          : appearance.primaryColor;
+    ctx.stroke();
+    if (appearance.pattern === 'calico') {
+      // Iconic black tip on calico tail!
+      ctx.beginPath();
+      ctx.moveTo(-22, -28);
+      ctx.quadraticCurveTo(-23, -38, -14, -44);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = '#232428';
+      ctx.stroke();
+    }
+    if (puffed) {
+      // Spiky bottle-brush tufts
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const px = -14 - i * 4;
+        const py = -12 - i * 8;
+        ctx.beginPath();
+        ctx.moveTo(px - 6, py - 2);
+        ctx.lineTo(px - 12, py - 6);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawBodyPattern(
+  ctx: CanvasRenderingContext2D,
+  a: CatAppearance,
+  cx: number,
+  cy: number,
+  bw: number,
+  bh: number,
+): void {
+  ctx.fillStyle = a.secondaryColor;
+  if (a.pattern === 'bicolor') {
+    ctx.beginPath();
+    ctx.ellipse(cx + 4, cy + bh * 0.55, bw * 0.85, bh * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (a.pattern === 'cow') {
+    ctx.beginPath();
+    ctx.ellipse(cx - 10, cy - 6, 14, 12, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(cx + 12, cy + 4, 11, 9, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (a.pattern === 'calico') {
+    ctx.fillStyle = a.secondaryColor || '#E87A24';
+    ctx.beginPath();
+    ctx.ellipse(cx - 11, cy - 8, 16, 13, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(cx + 16, cy + 7, 10, 8, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#232428';
+    ctx.beginPath();
+    ctx.ellipse(cx + 10, cy - 8, 13, 11, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(cx - 18, cy + 6, 9, 7, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (a.pattern === 'tabby') {
+    ctx.strokeStyle = a.secondaryColor;
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + i * 10, cy - bh);
+      ctx.quadraticCurveTo(cx + i * 10 - 3, cy - 2, cx + i * 10 + 1, cy + 3);
+      ctx.stroke();
+    }
+  } else if (a.pattern === 'siamese') {
+    ctx.fillStyle = a.secondaryColor;
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath();
+    ctx.ellipse(cx - 8, cy - 4, bw * 0.7, bh * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawCatHead(
+  ctx: CanvasRenderingContext2D,
+  a: CatAppearance,
+  hx: number,
+  hy: number,
+  r: number,
+  pose: CatPose,
+): void {
+  ctx.save();
+  ctx.translate(hx, hy);
+
+  const airplane =
+    pose.airplaneEars ||
+    pose.state === 'attack' ||
+    pose.state === 'skill' ||
+    pose.state === 'ultimate' ||
+    pose.state === 'hurt';
+
+  // Ears
+  drawEar(ctx, a, -r * 0.56, -r * 0.65, -1, airplane);
+  drawEar(ctx, a, r * 0.45, -r * 0.68, 1, airplane);
+
+  // Head shape
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.08, r * 0.96, 0, 0, Math.PI * 2);
+  ctx.fillStyle = a.primaryColor;
+  ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  // Face pattern
+  if (a.pattern === 'siamese') {
+    ctx.fillStyle = a.secondaryColor;
+    ctx.beginPath();
+    ctx.ellipse(3, 3, r * 0.7, r * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (a.pattern === 'bicolor') {
+    // Soft curved inverted-V tuxedo/bicolor muzzle & chin (no harsh triangle!)
+    ctx.fillStyle = a.secondaryColor;
+    ctx.beginPath();
+    ctx.moveTo(4, -3);
+    ctx.quadraticCurveTo(-5, 6, -r * 1.05, r * 0.95);
+    ctx.lineTo(r * 1.15, r * 0.95);
+    ctx.quadraticCurveTo(r * 0.8, 3, 4, -3);
+    ctx.closePath();
+    ctx.fill();
+  } else if (a.pattern === 'cow') {
+    ctx.fillStyle = a.secondaryColor;
+    ctx.beginPath();
+    ctx.ellipse(-8, -9, 13, 10, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (a.pattern === 'calico') {
+    ctx.fillStyle = a.secondaryColor || '#E87A24';
+    ctx.beginPath();
+    ctx.ellipse(-9, -10, 13, 11, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#232428';
+    ctx.beginPath();
+    ctx.ellipse(9, -11, 11, 9, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (a.pattern === 'tabby') {
+    // Classic forehead 'M' tabby mark
+    ctx.strokeStyle = a.secondaryColor;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-4, -r * 0.85);
+    ctx.lineTo(-4, -r * 0.45);
+    ctx.moveTo(1, -r * 0.88);
+    ctx.lineTo(1, -r * 0.4);
+    ctx.moveTo(6, -r * 0.85);
+    ctx.lineTo(6, -r * 0.45);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Re-declare exact head ellipse path so stroke draws ONLY the clean head outline!
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.08, r * 0.96, 0, 0, Math.PI * 2);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+
+  // Eyes
+  const blink = pose.state === 'idle' && Math.sin(pose.time * 2.1) > 0.96;
+  drawEyes(ctx, a, pose, blink);
+
+  // Cute pink nose & mouth
+  ctx.fillStyle = '#F472B6';
+  ctx.beginPath();
+  ctx.moveTo(4, 2);
+  ctx.lineTo(9, 2);
+  ctx.lineTo(6.5, 5.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  if (pose.state === 'attack' || pose.state === 'skill' || pose.state === 'ultimate') {
+    // Open hissing mouth with fangs!
+    ctx.fillStyle = '#9F1239';
+    ctx.beginPath();
+    ctx.ellipse(6.5, 9, 5.5, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(3, 6.2);
+    ctx.lineTo(4.5, 9.2);
+    ctx.lineTo(5.8, 6.2);
+    ctx.moveTo(7.4, 6.2);
+    ctx.lineTo(8.7, 9.2);
+    ctx.lineTo(10, 6.2);
+    ctx.fill();
+  } else if (pose.state === 'panting') {
+    ctx.fillStyle = '#FB7185';
+    ctx.beginPath();
+    ctx.ellipse(6.5, 10, 3.6, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (pose.state === 'hurt' || pose.state === 'bitten' || pose.state === 'stun') {
+    ctx.beginPath();
+    ctx.arc(6.5, 9.5, 3.2, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    // Classic :3 cat mouth
+    ctx.beginPath();
+    ctx.moveTo(2, 8.2);
+    ctx.quadraticCurveTo(4.5, 10.5, 6.5, 7.2);
+    ctx.quadraticCurveTo(8.5, 10.5, 11, 8.2);
+    ctx.stroke();
+  }
+
+  // Whiskers
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.6;
+  [-1, 1].forEach((side) => {
+    const wx = side > 0 ? 14 : -5;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(wx, 4 + i * 3);
+      ctx.lineTo(wx + side * 12, 3 + i * 4.5);
+      ctx.stroke();
+    }
+  });
+
+  // Head Accessories
+  drawHeadAccessory(ctx, a, r, pose);
+
+  // Cardboard parcel box jammed over head by Box Drop summon!
+  if (pose.boxTrapped) {
+    ctx.save();
+    ctx.rotate(Math.sin(pose.time * 14) * 0.14);
+    ctx.fillStyle = '#C99660';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(-r * 1.18, -r * 1.18, r * 2.36, r * 2.15, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E7C9A2';
+    ctx.fillRect(-5, -r * 1.18, 10, r * 1.1);
+    ctx.strokeRect(-5, -r * 1.18, 10, r * 1.1);
+    ctx.fillStyle = '#7C2D12';
+    ctx.font = '900 13px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('???', 0, 10);
+    ctx.restore();
+  }
+
+  // Chewing pink bubblegum balloon growing out of mouth!
+  if ((pose.gumBubble ?? 0) > 0) {
+    const g = pose.gumBubble!;
+    const br = 6 + g * 20 + Math.sin(pose.time * 16) * 1.4;
+    ctx.save();
+    ctx.translate(14 + br * 0.55, 8);
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.86)';
+    ctx.strokeStyle = '#9D174D';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, br, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Bubble glossy shine
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.beginPath();
+    ctx.ellipse(-br * 0.32, -br * 0.32, br * 0.28, br * 0.16, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Interrupted bubblegum splattered on face!
+  if (pose.gumSplat) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.88)';
+    ctx.strokeStyle = '#9D174D';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(7, 4, 13, 9, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-4, 10, 4.5, 0, Math.PI * 2);
+    ctx.arc(17, -4, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawEar(
+  ctx: CanvasRenderingContext2D,
+  a: CatAppearance,
+  ex: number,
+  ey: number,
+  side: -1 | 1,
+  airplane: boolean,
+): void {
+  ctx.save();
+  ctx.translate(ex, ey);
+  let rot = side * 0.2;
+  if (airplane) rot = side * 0.95; // Classic 飞机耳!
+  if (a.earStyle === 'folded') rot = side * 1.15;
+  ctx.rotate(rot);
+
+  const h = a.earStyle === 'big' ? 19 : a.earStyle === 'folded' ? 11 : 14;
+  const w = a.earStyle === 'big' ? 9 : 7.5;
+
+  ctx.fillStyle =
+    a.pattern === 'calico'
+      ? side === -1
+        ? a.secondaryColor || '#E87A24'
+        : '#232428'
+      : a.pattern === 'siamese'
+        ? a.secondaryColor
+        : a.primaryColor;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-w, 4);
+  if (a.earStyle === 'notched' && side === 1) {
+    ctx.lineTo(-1, -h);
+    ctx.lineTo(3, -h * 0.45);
+    ctx.lineTo(0, -h * 0.35);
+    ctx.lineTo(w, 4);
+  } else {
+    ctx.lineTo(0, -h);
+    ctx.lineTo(w, 4);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner pink ear
+  ctx.fillStyle = '#FBCFE8';
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.5, 2);
+  ctx.lineTo(0, -h * 0.55);
+  ctx.lineTo(w * 0.45, 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawEyes(
+  ctx: CanvasRenderingContext2D,
+  a: CatAppearance,
+  pose: CatPose,
+  blink: boolean,
+): void {
+  const positions = [
+    { x: -2, y: -3, color: a.eyeColor },
+    {
+      x: 11.5,
+      y: -3,
+      color: a.eyeStyle === 'heterochromia' ? '#F59E0B' : a.eyeColor,
+    },
+  ];
+
+  positions.forEach((p, idx) => {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+
+    if (pose.state === 'ko' || pose.state === 'knockdown') {
+      // X eyes
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -3.5);
+      ctx.lineTo(3.5, 3.5);
+      ctx.moveTo(3.5, -3.5);
+      ctx.lineTo(-3.5, 3.5);
+      ctx.stroke();
+    } else if (pose.state === 'stun' || pose.state === 'bitten' || pose.pancake) {
+      // Dizzy spirals
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2, pose.time * 8, pose.time * 8 + Math.PI * 1.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.8, -pose.time * 8, -pose.time * 8 + Math.PI * 1.4);
+      ctx.stroke();
+    } else if (pose.laserHypno) {
+      // Huge dilated obsessed cat pupils chasing laser dot!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.arc(0.8, 0, 4.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(2.0, -1.2, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (blink || a.eyeStyle === 'squint' || pose.state === 'victory') {
+      ctx.beginPath();
+      ctx.arc(0, 1, 4, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    } else if (a.eyeStyle === 'dot') {
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Iris + pupil + glint
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.8, 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(0.8, 0, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = INK;
+      if (a.eyeStyle === 'fierce' || pose.state === 'attack' || pose.state === 'skill') {
+        ctx.beginPath();
+        ctx.ellipse(1, 0, 1.2, 3.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(1, 0, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Highlight dot
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-0.8, -1.6, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Angry brow line
+      if (a.eyeStyle === 'fierce' || pose.state === 'attack' || pose.state === 'skill' || pose.state === 'ultimate') {
+        ctx.beginPath();
+        ctx.moveTo(-5, idx === 0 ? -5.5 : -2.5);
+        ctx.lineTo(5, idx === 0 ? -2.5 : -5.5);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  });
+}
+
+function drawHeadAccessory(
+  ctx: CanvasRenderingContext2D,
+  a: CatAppearance,
+  r: number,
+  pose: CatPose,
+): void {
+  if (a.accessory === 'headband') {
+    // Naruto-style ninja headband with fluttering red ribbons!
+    ctx.save();
+    ctx.fillStyle = '#DC2626';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-r * 1.05, -r * 0.72, r * 2.1, 7, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Metal leaf-paw plate
+    ctx.fillStyle = '#CBD5E1';
+    ctx.beginPath();
+    ctx.roundRect(-2, -r * 0.78, 16, 8.5, 2);
+    ctx.fill();
+    ctx.stroke();
+    // Fluttering back tails
+    const wave = Math.sin(pose.time * 12) * 4;
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r, -r * 0.55);
+    ctx.quadraticCurveTo(-r - 12, -r * 0.55 + wave, -r - 22, -r * 0.35 - wave);
+    ctx.stroke();
+    ctx.restore();
+  } else if (a.accessory === 'shades') {
+    ctx.save();
+    ctx.fillStyle = '#111827';
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-8, -7.5, 11, 8, 2);
+    ctx.roundRect(6, -7.5, 11, 8, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(3, -4);
+    ctx.lineTo(6, -4);
+    ctx.stroke();
+    ctx.restore();
+  } else if (a.accessory === 'box_helmet') {
+    ctx.save();
+    ctx.fillStyle = '#D4A373';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(-r * 1.05, -r * 1.25, r * 2.1, r * 0.78, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#8B5E34';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.25);
+    ctx.lineTo(0, -r * 0.47);
+    ctx.stroke();
+    ctx.restore();
+  } else if (a.accessory === 'duck') {
+    const bob = Math.sin(pose.time * 7) * 2;
+    ctx.save();
+    ctx.translate(0, -r * 1.12 + bob);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(6, -6, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.moveTo(10, -7);
+    ctx.lineTo(15, -5.5);
+    ctx.lineTo(10, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(7.5, -7, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ======================================================
+// Summons & Arena Props Renderers
+// ======================================================
+
+export function drawBigDog(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  time: number,
+  biting: boolean,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Bruce Tornado (布鲁斯大旋风) cyclone wind rings swirling around the biting dog!
+  if (biting) {
+    ctx.save();
+    for (let ring = 0; ring < 3; ring++) {
+      const ry = -12 - ring * 22;
+      const rw = 52 + ring * 16 + Math.sin(time * 28 + ring) * 8;
+      ctx.strokeStyle = ring === 1 ? 'rgba(250, 204, 21, 0.82)' : 'rgba(248, 250, 252, 0.78)';
+      ctx.lineWidth = 4.5 - ring * 0.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const startA = time * (22 + ring * 4) + ring * 2.1;
+      ctx.ellipse(0, ry, rw, 15 + ring * 3, 0, startA, startA + Math.PI * 1.35);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const whirlFlip = biting ? (Math.sin(time * 24) >= 0 ? 1 : -1) : facing;
+  const shake = biting ? Math.sin(time * 42) * 14 : 0;
+  ctx.translate(shake, biting ? Math.abs(Math.cos(time * 32)) * -10 : 0);
+  ctx.scale(whirlFlip * 1.15, 1.15);
+
+  // Tail wag
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-36, -24);
+  ctx.quadraticCurveTo(-50, -40 + Math.sin(time * 20) * 6, -34, -46);
+  ctx.stroke();
+  ctx.strokeStyle = '#D98A2B';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+
+  // Legs
+  const stride = biting ? 0 : Math.sin(time * 22) * 10;
+  ctx.fillStyle = '#C97B20';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  [-24, -10, 12, 24].forEach((lx, i) => {
+    ctx.save();
+    ctx.translate(lx, -14);
+    ctx.rotate((i % 2 === 0 ? stride : -stride) * 0.05);
+    ctx.beginPath();
+    ctx.roundRect(-5, 0, 10, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Big burly body
+  ctx.fillStyle = '#E09634';
+  ctx.beginPath();
+  ctx.ellipse(0, -24, 38, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Cream chest
+  ctx.fillStyle = '#FEF3C7';
+  ctx.beginPath();
+  ctx.ellipse(22, -18, 16, 13, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Collar
+  ctx.strokeStyle = '#DC2626';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(20, -37);
+  ctx.lineTo(31, -13);
+  ctx.stroke();
+
+  // Head
+  ctx.save();
+  ctx.translate(32, -35);
+  ctx.rotate(biting ? Math.sin(time * 44) * 0.55 : -0.06);
+  ctx.fillStyle = '#E09634';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 21, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Pointed Shiba ears
+  ctx.beginPath();
+  ctx.moveTo(-12, -12);
+  ctx.lineTo(-16, -28);
+  ctx.lineTo(-2, -17);
+  ctx.moveTo(4, -14);
+  ctx.lineTo(10, -28);
+  ctx.lineTo(14, -12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Snout + open chomping jaw!
+  ctx.fillStyle = '#FEF3C7';
+  ctx.beginPath();
+  ctx.roundRect(10, -5, 19, 12, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Lower jaw chomp
+  const jawOpen = biting ? 4 + Math.abs(Math.sin(time * 30)) * 5 : 8;
+  ctx.fillStyle = '#991B1B';
+  ctx.beginPath();
+  ctx.roundRect(11, 5, 16, jawOpen, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Big white dog teeth!
+  ctx.fillStyle = '#FFFFFF';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(13 + i * 4.5, 5);
+    ctx.lineTo(15 + i * 4.5, 10);
+    ctx.lineTo(17 + i * 4.5, 5);
+    ctx.fill();
+  }
+
+  // Nose & angry eyes
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.ellipse(27, -2, 4.5, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(8, -5, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(9.5, -5, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  // Fierce brow
+  ctx.beginPath();
+  ctx.moveTo(2, -11);
+  ctx.lineTo(14, -8);
+  ctx.stroke();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+export function drawRoomba(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 36, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Body disc
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, -2, 34, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Top rim
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.ellipse(0, -6, 28, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Angry glowing LED ring
+  ctx.fillStyle = Math.sin(time * 18) > 0 ? '#38BDF8' : '#F43F5E';
+  ctx.beginPath();
+  ctx.arc(0, -6, 6, 0, Math.PI * 2);
+  ctx.fill();
+  // Spinning brush whiskers
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    const a = time * 16 + (i * Math.PI * 2) / 3;
+    ctx.beginPath();
+    ctx.moveTo(22, 1);
+    ctx.lineTo(22 + Math.cos(a) * 11, 1 + Math.sin(a) * 5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawCardboardBox(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 1): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  // Front box face
+  ctx.fillStyle = '#C99660';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.roundRect(-26, -34, 52, 36, 3);
+  ctx.fill();
+  ctx.stroke();
+  // Tape stripe
+  ctx.fillStyle = '#E7C9A2';
+  ctx.fillRect(-7, -34, 14, 18);
+  ctx.strokeRect(-7, -34, 14, 18);
+  // Open top flaps
+  ctx.fillStyle = '#B8814B';
+  ctx.beginPath();
+  ctx.moveTo(-26, -34);
+  ctx.lineTo(-34, -44);
+  ctx.lineTo(-2, -44);
+  ctx.lineTo(0, -34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(26, -34);
+  ctx.lineTo(34, -44);
+  ctx.lineTo(2, -44);
+  ctx.lineTo(0, -34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Fragile paw label
+  ctx.fillStyle = '#7C2D12';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('CAT BOX', 0, -8);
+  ctx.restore();
+}
+
+export function drawDayunTruck(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  time: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y + Math.sin(time * 45) * 2);
+  ctx.scale(facing, 1);
+
+  // Blazing LED headlight beam ahead of the truck!
+  const beam = ctx.createLinearGradient(96, -34, 290, -34);
+  beam.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+  beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(96, -46);
+  ctx.lineTo(290, -96);
+  ctx.lineTo(290, 12);
+  ctx.lineTo(96, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Heavy cargo trailer box (back)
+  ctx.fillStyle = '#E2E8F0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.roundRect(-142, -112, 164, 92, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Red Dayun cargo stripe
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(-140, -68, 160, 24);
+  ctx.strokeRect(-140, -68, 160, 24);
+
+  // Comedy cargo text!
+  ctx.save();
+  if (facing < 0) ctx.scale(-1, 1);
+  ctx.fillStyle = '#1D1815';
+  ctx.font = '900 22px "Noto Sans SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('大运重卡', facing < 0 ? 60 : -60, -80);
+  ctx.fillStyle = '#FEF08A';
+  ctx.font = '900 14px "Noto Sans SC", sans-serif';
+  ctx.fillText('百吨王 · 异世界直通车', facing < 0 ? 60 : -60, -51);
+  ctx.restore();
+
+  // Cab (Classic bright crimson Dayun cab-over truck head!)
+  ctx.fillStyle = '#DC2626';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.roundRect(24, -104, 78, 84, [8, 14, 4, 4]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Windshield
+  ctx.fillStyle = '#38BDF8';
+  ctx.beginPath();
+  ctx.roundRect(54, -95, 42, 34, 4);
+  ctx.fill();
+  ctx.stroke();
+  // Windshield reflection
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.beginPath();
+  ctx.moveTo(62, -92);
+  ctx.lineTo(74, -92);
+  ctx.lineTo(64, -64);
+  ctx.lineTo(56, -64);
+  ctx.closePath();
+  ctx.fill();
+
+  // Bold chrome grille + bumper
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillRect(76, -54, 24, 24);
+  ctx.strokeRect(76, -54, 24, 24);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  for (let gy = -48; gy <= -34; gy += 6) {
+    ctx.beginPath();
+    ctx.moveTo(78, gy);
+    ctx.lineTo(98, gy);
+    ctx.stroke();
+  }
+
+  // Headlight glow
+  ctx.fillStyle = '#FEF08A';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.fillRect(88, -28, 14, 9);
+  ctx.strokeRect(88, -28, 14, 9);
+
+  // Heavy bumper
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.roundRect(-146, -24, 254, 14, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // 3 Giant spinning truck wheels!
+  const wheelRot = time * 26;
+  [-110, -56, 62].forEach((wx) => {
+    ctx.save();
+    ctx.translate(wx, -8);
+    ctx.rotate(wheelRot);
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#CBD5E1';
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Lug cross
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-7, 0);
+    ctx.lineTo(7, 0);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(0, 7);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Exhaust smoke pipe
+  ctx.fillStyle = '#64748B';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(16, -124, 9, 26);
+  ctx.strokeRect(16, -124, 9, 26);
+
+  ctx.restore();
+}
+
+export function drawCatPortrait(
+  ctx: CanvasRenderingContext2D,
+  appearance: CatAppearance,
+  size: number,
+  facing: 1 | -1,
+  state: CatPose['state'],
+  frozen: boolean,
+  time: number,
+): void {
+  ctx.clearRect(0, 0, size, size);
+  ctx.save();
+  // Warm manga portrait background tint
+  ctx.fillStyle = frozen ? '#BAE6FD' : facing > 0 ? '#FEE2E2' : '#DBEAFE';
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.translate(size / 2, size / 2 + 6);
+  ctx.scale(facing * (size / 54), size / 54);
+  drawCatHead(ctx, appearance, -4, 0, 19, {
+    facing: 1,
+    time,
+    state,
+    animPhase: 0.4,
+    airplaneEars: state === 'attack' || state === 'skill' || state === 'ultimate' || state === 'hurt',
+    gumBubble: state === 'chewing' ? 0.65 : 0,
+  });
+  ctx.restore();
+
+  if (frozen) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#0369A1';
+    ctx.font = '900 11px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('叮咚基', size / 2, size - 4);
+    ctx.restore();
+  }
+}
+
+export function drawCucumber(ctx: CanvasRenderingContext2D, x: number, y: number, rot = 0): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = '#16A34A';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 8.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Cucumber bumps
+  ctx.fillStyle = '#86EFAC';
+  for (let i = -12; i <= 12; i += 6) {
+    ctx.beginPath();
+    ctx.arc(i, -2, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}

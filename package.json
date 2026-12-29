@@ -1,0 +1,24 @@
+{
+  "name": "cat-exe-duel-arena",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "start": "node server.mjs",
+    "tunnel:ssh": "ssh -o StrictHostKeyChecking=accept-new -R 80:127.0.0.1:5173 nokey@localhost.run"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

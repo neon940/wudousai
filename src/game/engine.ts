@@ -1,0 +1,4495 @@
+import {
+  drawArenaBackground,
+  drawUltimateCutIn,
+  FLOOR_Z_MAX,
+  FLOOR_Z_MIN,
+  STAGE_H,
+  STAGE_W,
+  STAGE_X_MAX,
+  STAGE_X_MIN,
+} from './arenaRenderer';
+import {
+  drawBigDog,
+  drawCardboardBox,
+  drawCat,
+  drawCucumber,
+  drawDayunTruck,
+  drawRoomba,
+  type CatPose,
+} from './catRenderer';
+import { ARENAS, getArena, getBreed, getPatch, getSummon } from './data';
+import type { RemoteInputPacket } from './net';
+import { sound } from './sound';
+import type {
+  ArenaSpec,
+  BreedSpec,
+  CatAppearance,
+  FighterLoadout,
+  MatchConfig,
+  PatchSpec,
+  SummonId,
+  SummonSpec,
+} from './types';
+
+const GRAVITY = 1580;
+const ROUND_TIME = 60;
+const MAX_CHAKRA = 4;
+const SUB_COOLDOWN = 15.0;
+const SUB_CHAKRA_COST = 1.0;
+
+export interface MatchPlayerStats {
+  damageDealt: number;
+  maxCombo: number;
+  beansFarmed: number;
+  summonHits: number;
+  gumHealed: number;
+  gumSplats: number;
+  subsUsed: number;
+  dingDongCount: number;
+}
+
+export interface FighterHUDState {
+  name: string;
+  breedName: string;
+  state: CatPose['state'];
+  hp: number;
+  maxHp: number;
+  trailHp: number;
+  stamina: number;
+  maxStamina: number;
+  chakra: number; // 0..4 float
+  wins: number;
+  cdSkill1: number;
+  maxCdSkill1: number;
+  cdSkill2: number;
+  maxCdSkill2: number;
+  cdSkill3: number;
+  maxCdSkill3: number;
+  cdSummon: number;
+  maxCdSummon: number;
+  cdSub: number;
+  maxCdSub: number;
+  cdGum: number;
+  maxCdGum: number;
+  cdDash: number;
+  maxCdDash: number;
+  comboCount: number;
+  statusTag: string;
+  breed: BreedSpec;
+  patch: PatchSpec;
+  summon: SummonSpec;
+  appearance: CatAppearance;
+}
+
+export interface BattleHUDSnapshot {
+  phase: 'intro' | 'fighting' | 'round_over' | 'pick_next' | 'match_over';
+  round: number;
+  timer: number;
+  bannerText: string;
+  bannerSub: string;
+  arena: ArenaSpec;
+  p1: FighterHUDState;
+  p2: FighterHUDState;
+  statsP1: MatchPlayerStats;
+  statsP2: MatchPlayerStats;
+  usedBreedsP1: string[];
+  usedBreedsP2: string[];
+  winner: 0 | 1 | 2 | null; // 0 draw, 1 p1, 2 p2
+}
+
+interface Fighter {
+  id: 1 | 2;
+  loadout: FighterLoadout;
+  breed: BreedSpec;
+  patch: PatchSpec;
+  summon: SummonSpec;
+  x: number;
+  y: number; // altitude >= 0
+  z: number; // depth FLOOR_Z_MIN..FLOOR_Z_MAX
+  vx: number;
+  vy: number;
+  vz: number;
+  facing: 1 | -1;
+
+  hp: number;
+  maxHp: number;
+  trailHp: number;
+  stamina: number;
+  maxStamina: number;
+  chakra: number;
+  wins: number;
+
+  state: CatPose['state'];
+  stateTimer: number;
+  animPhase: number;
+  actionKind: '' | 'combo1' | 'combo2' | 'combo3' | 'combo4' | 'combo5' | 'skill1' | 'skill2' | 'skill3' | 'ultimate';
+  actionHitDone: boolean;
+  skillChakraGranted: boolean; // Ensures each skill cast grants exactly +1 chakra bean (蹭豆) once!
+  actionTickTimer: number;
+  comboStep: number;
+  comboResetTimer: number;
+
+  cdSkill1: number;
+  cdSkill2: number;
+  cdSkill3: number;
+  cdSummon: number;
+  cdSub: number;
+  cdGum: number;
+  cdDash: number;
+  gumTickTimer: number;
+  gumProgress: number; // 0..1 bubble size
+  gumSplatTimer: number;
+  tabbySubBuffTimer: number; // Tabby passive: +25% ATK & +0.5 chakra for 3.5s after substitution!
+  recentUltTimer: number; // Window for detecting "奥义蹭豆"!
+
+  invulnTimer: number;
+  superArmorTimer: number;
+  hitFlash: number;
+  scaleX: number;
+  scaleY: number;
+
+  // Combo received tracking (for yellow-bar knockdown protection + cucumber escape)
+  comboTakenHits: number;
+  comboTakenDamage: number;
+  comboTakenReset: number;
+  comboLanded: number;
+  comboLandedTimer: number;
+
+  // Arena Buff / Debuff timers
+  shieldTimer: number; // Living room cardboard box 30% damage reduction
+  atkBuffTimer: number; // Kitchen dried-fish +25% ATK frenzy
+  vulnTimer: number; // Kitchen cucumber spook +25% damage taken
+  lagTimer: number; // Coder desk 404 lag -25% speed
+  wetTimer: number; // Living room puddle -20% speed + slippery
+  frostTimer: number; // Winter snow frostbite -22% speed
+  iceStandTimer: number; // Seconds spent standing on winter ice patch
+  // Quirky cat code state
+  orangeTimer: number;
+  overclockCrit: boolean;
+  cowPanicCd: number;
+  staticCharge: number; // 0..1
+  inBoxTimer: number;
+  liquidTimer: number;
+  slowTimer: number;
+  cucumberUsed: boolean;
+  tailTimer: number;
+  bittenBySummonId: number | null;
+  tauntedTo: { x: number; z: number } | null;
+  pancakeTimer: number; // Squashed into a flat Cat Pancake (猫饼) by Dayun Truck!
+  boxTrappedTimer: number; // Parcel box jammed on head by Box Drop summon!
+  calicoSoul: 0 | 1 | 2; // 0: 橘魂(攻+14%), 1: 黑魂(速+18%), 2: 白魂(护盾)
+  calicoFlipUsed: boolean;
+  statusTag: string;
+
+  // AI memory
+  aiThinkTimer: number;
+  aiIntent: 'approach' | 'retreat' | 'circle' | 'engage';
+  aiStrafeDir: number;
+}
+
+interface Projectile {
+  id: number;
+  owner: 1 | 2;
+  kind: 'hairball' | 'wind_claw' | 'pharaoh_beam' | 'cup' | 'thunder_cloud' | 'lucky_coin' | 'mini_hairball' | 'mini_coin';
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  radius: number;
+  damage: number;
+  stun: number;
+  knockX: number;
+  launchY: number;
+  life: number;
+  delay?: number;
+  grantsBean?: boolean;
+  castGroupId?: number;
+  color: string;
+  rot: number;
+}
+
+interface SummonEntity {
+  id: number;
+  owner: 1 | 2;
+  kind: SummonId;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  facing: 1 | -1;
+  life: number;
+  maxLife: number;
+  state: 'seal' | 'active' | 'biting' | 'done';
+  timer: number;
+  biteTick: number;
+  hitTargets: Set<number>;
+}
+
+interface ArenaHazard {
+  id: number;
+  kind: 'box' | 'cucumber' | 'wild_roomba' | 'keycap' | 'snowball' | 'fish' | 'puddle';
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  life: number;
+  triggered: boolean;
+  label?: string;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  kind: 'spark' | 'smoke' | 'ring' | 'slash' | 'fur' | 'decoy';
+  angle?: number;
+}
+
+interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  size: number;
+  life: number;
+  maxLife: number;
+  badge?: boolean;
+}
+
+interface CutInState {
+  active: boolean;
+  timer: number;
+  duration: number;
+  owner: 1 | 2;
+  name: string;
+  ultTitle: string;
+  appearance: CatAppearance;
+  accent: string;
+}
+
+interface SpecialVFX {
+  kind:
+    | 'giant_loaf'
+    | 'zoomies_slashes'
+    | 'lion_claws'
+    | 'lightning_bolt'
+    | 'paw_stamp'
+    | 'pharaoh_pyramid'
+    | 'cat_bowl'
+    | 'lucky_coins'
+    | 'afterimage';
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  color: string;
+  life: number;
+  maxLife: number;
+  angle?: number;
+  appearance?: CatAppearance;
+}
+
+interface PlayerInput {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  attack: boolean;
+  skill1: boolean;
+  skill2: boolean;
+  skill3: boolean;
+  sub: boolean;
+  summon: boolean;
+  ult: boolean;
+  gum: boolean;
+  dash: boolean;
+}
+
+export class DuelEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private config: MatchConfig;
+  private arena: ArenaSpec;
+  private arenaXMin = STAGE_X_MIN;
+  private arenaXMax = STAGE_X_MAX;
+  private arenaZMin = FLOOR_Z_MIN;
+  private arenaZMax = FLOOR_Z_MAX;
+  private catRenderScale = 1.15;
+  private onHUD: (snapshot: BattleHUDSnapshot) => void;
+  public onSyncFrame: ((frame: unknown) => void) | null = null;
+  public onSendGuestInput: ((pkt: RemoteInputPacket) => void) | null = null;
+  private syncAcc = 0;
+  private guestInputAcc = 0;
+  private remoteP2Input: RemoteInputPacket | null = null;
+  private remoteP2Queue = new Set<string>();
+
+  private p1!: Fighter;
+  private p2!: Fighter;
+  private projectiles: Projectile[] = [];
+  private summons: SummonEntity[] = [];
+  private hazards: ArenaHazard[] = [];
+  private particles: Particle[] = [];
+  private vfxList: SpecialVFX[] = [];
+  private floats: FloatingText[] = [];
+  private nextId = 1;
+  private statsP1: MatchPlayerStats = emptyStats();
+  private statsP2: MatchPlayerStats = emptyStats();
+
+  private phase: BattleHUDSnapshot['phase'] = 'intro';
+  private round = 1;
+  private roundTimer = ROUND_TIME;
+  private phaseTimer = 1.6;
+  private bannerText = '第 1 回合';
+  private bannerSub = 'READY...';
+  private winner: 0 | 1 | 2 | null = null;
+
+  private time = 0;
+  private hitStopTimer = 0;
+  private trauma = 0;
+  public shakeEnabled = true;
+  public paused = false;
+
+  private hazardTimer = 7.5;
+  private cutIn: CutInState | null = null;
+
+  private rafId = 0;
+  private lastTs = 0;
+  private hudAcc = 0;
+
+  private keys = new Set<string>();
+  private keyBuffer = new Map<string, number>(); // 160ms fighting-game input buffer!
+  private joyX = 0; // Mobile virtual joystick -1..1
+  private joyZ = 0; // Mobile virtual joystick -1..1
+  private touchAttackHeld = false; // Hold attack button to auto-chain 4-hit Naruto combo!
+  private usedBreedsP1: string[] = [];
+  private usedBreedsP2: string[] = [];
+  private grantedCastGroups = new Set<number>();
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    config: MatchConfig,
+    onHUD: (snapshot: BattleHUDSnapshot) => void,
+  ) {
+    this.canvas = canvas;
+    this.canvas.width = STAGE_W;
+    this.canvas.height = STAGE_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D context unavailable');
+    this.ctx = ctx;
+    this.config = config;
+    this.onHUD = onHUD;
+    this.arena =
+      config.arenaChoice === 'random'
+        ? ARENAS[Math.floor(Math.random() * ARENAS.length)]
+        : getArena(config.arenaChoice);
+    this.applyArenaSize(config.arenaSize ?? 'normal');
+
+    this.p1 = this.createFighter(1, config.p1);
+    this.p2 = this.createFighter(2, config.p2);
+    this.usedBreedsP1 = [config.p1.breedId];
+    this.usedBreedsP2 = [config.p2.breedId];
+    this.startRound(1);
+
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+
+    // Expose safe read-only inspection / deterministic hook for playtesting
+    (window as unknown as Record<string, unknown>).__CAT_DUEL__ = {
+      getState: () => this.buildHUDSnapshot(),
+      getPositions: () => ({
+        p1: { x: Math.round(this.p1.x), y: Math.round(this.p1.y), z: Math.round(this.p1.z), state: this.p1.state },
+        p2: { x: Math.round(this.p2.x), y: Math.round(this.p2.y), z: Math.round(this.p2.z), state: this.p2.state },
+        summons: this.summons.length,
+        hazards: this.hazards.length,
+      }),
+      triggerAction: (player: 1 | 2, action: 'attack' | 'skill1' | 'skill2' | 'skill3' | 'summon' | 'sub' | 'ult' | 'gum') => {
+        const f = player === 1 ? this.p1 : this.p2;
+        const foe = player === 1 ? this.p2 : this.p1;
+        if (action === 'ult') f.chakra = MAX_CHAKRA;
+        this.executeAction(f, foe, action);
+      },
+    };
+  }
+
+  private applyArenaSize(size: MatchConfig['arenaSize']): void {
+    if (size === 'small') {
+      this.arenaXMin = 225;
+      this.arenaXMax = 975;
+      this.arenaZMin = 392;
+      this.arenaZMax = 562;
+      this.catRenderScale = 1.24;
+    } else if (size === 'large') {
+      this.arenaXMin = 34;
+      this.arenaXMax = 1166;
+      this.arenaZMin = 346;
+      this.arenaZMax = 616;
+      this.catRenderScale = 0.94;
+    } else {
+      this.arenaXMin = STAGE_X_MIN;
+      this.arenaXMax = STAGE_X_MAX;
+      this.arenaZMin = FLOOR_Z_MIN;
+      this.arenaZMax = FLOOR_Z_MAX;
+      this.catRenderScale = 1.15;
+    }
+  }
+
+  private createFighter(id: 1 | 2, loadout: FighterLoadout): Fighter {
+    const breed = getBreed(loadout.breedId);
+    const patch = getPatch(loadout.patchId);
+    const summon = getSummon(loadout.summonId);
+    const maxHp = Math.round(2500 + breed.stats.def * 5.2);
+    const maxStamina = Math.round(85 + breed.stats.sta * 0.65);
+
+    return {
+      id,
+      loadout,
+      breed,
+      patch,
+      summon,
+      x: id === 1 ? 310 : STAGE_W - 310,
+      y: 0,
+      z: (FLOOR_Z_MIN + FLOOR_Z_MAX) / 2,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facing: id === 1 ? 1 : -1,
+      hp: maxHp,
+      maxHp,
+      trailHp: maxHp,
+      stamina: maxStamina,
+      maxStamina,
+      chakra: 2.0, // Start with 2 chakra beans (Naruto style: can afford 1-bean substitution right away!)
+      wins: 0,
+      state: 'idle',
+      stateTimer: 0,
+      animPhase: 0,
+      actionKind: '',
+      actionHitDone: false,
+      skillChakraGranted: false,
+      actionTickTimer: 0,
+      comboStep: 0,
+      comboResetTimer: 0,
+      cdSkill1: 0,
+      cdSkill2: 0,
+      cdSkill3: 0,
+      cdSummon: 0,
+      cdSub: 0,
+      cdGum: 0,
+      cdDash: 0,
+      gumTickTimer: 0,
+      gumProgress: 0,
+      gumSplatTimer: 0,
+      tabbySubBuffTimer: 0,
+      recentUltTimer: 0,
+      invulnTimer: 0,
+      superArmorTimer: 0,
+      hitFlash: 0,
+      scaleX: 1,
+      scaleY: 1,
+      comboTakenHits: 0,
+      comboTakenDamage: 0,
+      comboTakenReset: 0,
+      comboLanded: 0,
+      comboLandedTimer: 0,
+      shieldTimer: 0,
+      atkBuffTimer: 0,
+      vulnTimer: 0,
+      lagTimer: 0,
+      wetTimer: 0,
+      frostTimer: 0,
+      iceStandTimer: 0,
+      orangeTimer: 7 + Math.random() * 4,
+      overclockCrit: false,
+      cowPanicCd: 0,
+      staticCharge: 0,
+      inBoxTimer: 0,
+      liquidTimer: 0,
+      slowTimer: 0,
+      cucumberUsed: false,
+      tailTimer: 6.5,
+      bittenBySummonId: null,
+      tauntedTo: null,
+      pancakeTimer: 0,
+      boxTrappedTimer: 0,
+      calicoSoul: 0,
+      calicoFlipUsed: false,
+      statusTag: '',
+      aiThinkTimer: 0.2,
+      aiIntent: 'approach',
+      aiStrafeDir: 1,
+    };
+  }
+
+  private startRound(roundNum: number): void {
+    this.round = roundNum;
+    this.roundTimer = ROUND_TIME;
+    this.phase = 'intro';
+    this.phaseTimer = 1.45;
+    this.bannerText = `第 ${roundNum} 回合`;
+    this.bannerSub = `${this.arena.name} · 准备开战！`;
+
+    this.projectiles = [];
+    this.summons = [];
+    this.hazards = [];
+    this.particles = [];
+    this.vfxList = [];
+    this.floats = [];
+    this.cutIn = null;
+    this.hazardTimer = 6.5;
+
+    this.resetFighterForRound(this.p1);
+    this.resetFighterForRound(this.p2);
+    sound.gong();
+    this.emitHUD();
+  }
+
+  private resetFighterForRound(f: Fighter): void {
+    const span = this.arenaXMax - this.arenaXMin;
+    f.x = f.id === 1 ? this.arenaXMin + span * 0.24 : this.arenaXMax - span * 0.24;
+    f.y = 0;
+    f.z = (this.arenaZMin + this.arenaZMax) / 2;
+    f.vx = 0;
+    f.vy = 0;
+    f.vz = 0;
+    f.facing = f.id === 1 ? 1 : -1;
+    f.hp = f.maxHp;
+    f.trailHp = f.maxHp;
+    f.stamina = f.maxStamina;
+    f.chakra = Math.min(MAX_CHAKRA, Math.max(2.0, f.chakra));
+    f.state = 'idle';
+    f.stateTimer = 0;
+    f.actionKind = '';
+    f.skillChakraGranted = false;
+    f.comboStep = 0;
+    f.cdSkill1 = 0;
+    f.cdSkill2 = 0;
+    f.cdSkill3 = 0;
+    f.cdSummon = 2.0; // Ready quickly so players can unleash big dog!
+    f.cdSub = 0;
+    f.cdGum = 0;
+    f.cdDash = 0;
+    f.gumTickTimer = 0;
+    f.gumProgress = 0;
+    f.gumSplatTimer = 0;
+    f.tabbySubBuffTimer = 0;
+    f.recentUltTimer = 0;
+    f.invulnTimer = 0;
+    f.superArmorTimer = 0;
+    f.hitFlash = 0;
+    f.comboTakenHits = 0;
+    f.comboTakenDamage = 0;
+    f.comboLanded = 0;
+    f.overclockCrit = false;
+    f.staticCharge = 0;
+    f.inBoxTimer = 0;
+    f.liquidTimer = 0;
+    f.slowTimer = 0;
+    f.cucumberUsed = false;
+    f.shieldTimer = 0;
+    f.atkBuffTimer = 0;
+    f.vulnTimer = 0;
+    f.lagTimer = 0;
+    f.wetTimer = 0;
+    f.frostTimer = 0;
+    f.iceStandTimer = 0;
+    f.bittenBySummonId = null;
+    f.tauntedTo = null;
+    f.pancakeTimer = 0;
+    f.boxTrappedTimer = 0;
+    f.calicoSoul = 0;
+    f.calicoFlipUsed = false;
+    f.statusTag = '';
+    f.orangeTimer = 7 + Math.random() * 4;
+    f.tailTimer = 6.5;
+  }
+
+  public start(): void {
+    sound.startBgm();
+    this.lastTs = performance.now();
+    const tick = (now: number) => {
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
+      this.lastTs = now;
+      if (!this.paused) {
+        this.update(rawDt);
+      }
+      this.render();
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  public destroy(): void {
+    cancelAnimationFrame(this.rafId);
+    sound.stopBgm();
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+  }
+
+  public rematch(): void {
+    if (this.config.arenaChoice === 'random') {
+      this.arena = ARENAS[Math.floor(Math.random() * ARENAS.length)];
+    }
+    this.p1 = this.createFighter(1, this.config.p1);
+    this.p2 = this.createFighter(2, this.config.p2);
+    this.usedBreedsP1 = [this.config.p1.breedId];
+    this.usedBreedsP2 = [this.config.p2.breedId];
+    this.statsP1 = emptyStats();
+    this.statsP2 = emptyStats();
+    this.winner = null;
+    this.startRound(1);
+  }
+
+  public confirmNextRoundLoadouts(nextP1: FighterLoadout, nextP2: FighterLoadout): void {
+    if (this.phase !== 'pick_next') return;
+    const p1Wins = this.p1.wins;
+    const p2Wins = this.p2.wins;
+    const p1Chakra = Math.min(MAX_CHAKRA, Math.max(2.0, this.p1.chakra));
+    const p2Chakra = Math.min(MAX_CHAKRA, Math.max(2.0, this.p2.chakra));
+
+    this.p1 = this.createFighter(1, nextP1);
+    this.p2 = this.createFighter(2, nextP2);
+    this.p1.wins = p1Wins;
+    this.p2.wins = p2Wins;
+    this.p1.chakra = p1Chakra;
+    this.p2.chakra = p2Chakra;
+
+    if (!this.usedBreedsP1.includes(nextP1.breedId)) this.usedBreedsP1.push(nextP1.breedId);
+    if (!this.usedBreedsP2.includes(nextP2.breedId)) this.usedBreedsP2.push(nextP2.breedId);
+
+    this.startRound(this.round + 1);
+  }
+
+  public setAiDifficulty(diff: MatchConfig['aiDifficulty']): void {
+    this.config.aiDifficulty = diff;
+  }
+
+  /** Headless AI-vs-AI tick for automated round-robin balance testing. */
+  public stepHeadlessAiVsAi(dt: number): void {
+    if (this.phase === 'intro') {
+      this.phase = 'fighting';
+      this.bannerText = '';
+      this.bannerSub = '';
+    }
+    if (this.phase !== 'fighting') return;
+    if (this.cutIn && this.cutIn.active) {
+      this.cutIn.timer += dt;
+      if (this.cutIn.timer >= this.cutIn.duration) {
+        this.cutIn.active = false;
+        this.cutIn = null;
+      }
+      return;
+    }
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
+    this.time += dt;
+    this.roundTimer = Math.max(0, this.roundTimer - dt);
+    const p1In = this.computeAIInput(this.p1, this.p2, dt);
+    const p2In = this.computeAIInput(this.p2, this.p1, dt);
+    this.updateFighter(this.p1, this.p2, p1In, dt);
+    this.updateFighter(this.p2, this.p1, p2In, dt);
+    this.updateProjectiles(dt);
+    this.updateSummons(dt);
+    this.updateHazards(dt);
+    if (this.p1.hp <= 0 || this.p2.hp <= 0 || this.roundTimer <= 0) {
+      this.finishRound();
+    }
+  }
+
+  public applyRemoteInput(pkt: RemoteInputPacket): void {
+    this.remoteP2Input = pkt;
+    if (pkt.attack) this.remoteP2Queue.add('attack');
+    if (pkt.skill1) this.remoteP2Queue.add('skill1');
+    if (pkt.skill2) this.remoteP2Queue.add('skill2');
+    if (pkt.skill3) this.remoteP2Queue.add('skill3');
+    if (pkt.sub) this.remoteP2Queue.add('sub');
+    if (pkt.summon) this.remoteP2Queue.add('summon');
+    if (pkt.ult) this.remoteP2Queue.add('ult');
+    if (pkt.gum) this.remoteP2Queue.add('gum');
+    if (pkt.dash) this.remoteP2Queue.add('dash');
+  }
+
+  public serializeFrame(): unknown {
+    const packFighter = (f: Fighter) => ({
+      x: Math.round(f.x),
+      y: Math.round(f.y),
+      z: Math.round(f.z),
+      facing: f.facing,
+      state: f.state,
+      animPhase: Number(f.animPhase.toFixed(2)),
+      comboStep: f.comboStep,
+      scaleX: Number(f.scaleX.toFixed(2)),
+      scaleY: Number(f.scaleY.toFixed(2)),
+      liquidTimer: f.liquidTimer,
+      hitFlash: Number(f.hitFlash.toFixed(2)),
+      superArmorTimer: f.superArmorTimer,
+      invulnTimer: f.invulnTimer,
+      overclockCrit: f.overclockCrit,
+      staticCharge: Number(f.staticCharge.toFixed(2)),
+      inBoxTimer: f.inBoxTimer,
+      gumProgress: Number(f.gumProgress.toFixed(2)),
+      gumSplatTimer: f.gumSplatTimer,
+      pancakeTimer: Number(f.pancakeTimer.toFixed(2)),
+      boxTrappedTimer: Number(f.boxTrappedTimer.toFixed(2)),
+      tauntedTo: f.tauntedTo,
+      calicoSoul: f.calicoSoul,
+      loadout: f.loadout,
+    });
+    return {
+      time: Number(this.time.toFixed(2)),
+      arenaId: this.arena.id,
+      arenaSize: this.config.arenaSize ?? 'normal',
+      trauma: Number(this.trauma.toFixed(2)),
+      p1: packFighter(this.p1),
+      p2: packFighter(this.p2),
+      projectiles: this.projectiles.map((p) => ({
+        kind: p.kind,
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+        z: Math.round(p.z),
+        radius: p.radius,
+        rot: Number(p.rot.toFixed(2)),
+      })),
+      summons: this.summons.map((s) => ({
+        kind: s.kind,
+        x: Math.round(s.x),
+        y: Math.round(s.y),
+        z: Math.round(s.z),
+        facing: s.facing,
+        state: s.state,
+      })),
+      hazards: this.hazards.map((h) => ({
+        kind: h.kind,
+        x: Math.round(h.x),
+        y: Math.round(h.y),
+        z: Math.round(h.z),
+        vx: h.vx,
+        life: Number(h.life.toFixed(2)),
+        label: h.label,
+      })),
+      particles: this.particles.slice(-45),
+      vfxList: this.vfxList.slice(-24),
+      floats: this.floats.slice(-18),
+      cutIn: this.cutIn && this.cutIn.active ? { ...this.cutIn } : null,
+      hud: this.buildHUDSnapshot(),
+    };
+  }
+
+  public applyRemoteFrame(frame: unknown): void {
+    if (this.config.netRole !== 'guest' || !frame || typeof frame !== 'object') return;
+    const f = frame as {
+      time: number;
+      arenaId: string;
+      arenaSize?: MatchConfig['arenaSize'];
+      trauma: number;
+      p1: Partial<Fighter>;
+      p2: Partial<Fighter>;
+      projectiles: Projectile[];
+      summons: SummonEntity[];
+      hazards: ArenaHazard[];
+      particles: Particle[];
+      vfxList: SpecialVFX[];
+      floats: FloatingText[];
+      cutIn: CutInState | null;
+      hud: BattleHUDSnapshot;
+    };
+    this.time = f.time;
+    this.arena = getArena(f.arenaId);
+    if (f.arenaSize && f.arenaSize !== this.config.arenaSize) {
+      this.config.arenaSize = f.arenaSize;
+      this.applyArenaSize(f.arenaSize);
+    }
+    this.trauma = f.trauma;
+    Object.assign(this.p1, f.p1);
+    Object.assign(this.p2, f.p2);
+    if (this.p1.loadout) this.p1.breed = getBreed(this.p1.loadout.breedId);
+    if (this.p2.loadout) this.p2.breed = getBreed(this.p2.loadout.breedId);
+    this.projectiles = f.projectiles;
+    this.summons = f.summons;
+    this.hazards = f.hazards;
+    this.particles = f.particles;
+    this.vfxList = f.vfxList;
+    this.floats = f.floats;
+    this.cutIn = f.cutIn;
+    this.phase = f.hud.phase;
+    this.round = f.hud.round;
+    this.roundTimer = f.hud.timer;
+    sound.setBgmUrgent(this.roundTimer <= 15 && this.phase === 'fighting');
+    this.onHUD(f.hud);
+  }
+
+  public setVirtualJoystick(x: number, z: number): void {
+    this.joyX = Math.max(-1, Math.min(1, x));
+    this.joyZ = Math.max(-1, Math.min(1, z));
+  }
+
+  public setTouchAttackHeld(held: boolean): void {
+    this.touchAttackHeld = held;
+    if (held) {
+      if (this.config.netRole === 'guest') {
+        this.emitGuestInput({ attack: true });
+      } else {
+        this.keyBuffer.set('TouchAttack', 0.16);
+      }
+    }
+  }
+
+  public triggerMobileOrClickAction(action: 'attack' | 'skill1' | 'skill2' | 'skill3' | 'summon' | 'sub' | 'ult' | 'gum' | 'dash'): void {
+    if (this.config.netRole === 'guest') {
+      this.emitGuestInput({ [action]: true });
+      return;
+    }
+    if (this.phase !== 'fighting' || this.cutIn?.active) return;
+    if (action === 'dash') {
+      const dx = Math.abs(this.joyX) > 0.2 ? Math.sign(this.joyX) : this.p1.facing;
+      const dz = Math.abs(this.joyZ) > 0.2 ? Math.sign(this.joyZ) : 0;
+      this.tryDash(this.p1, dx, dz);
+      return;
+    }
+    this.executeAction(this.p1, this.p2, action);
+  }
+
+  private emitGuestInput(pulse?: Partial<RemoteInputPacket>): void {
+    if (!this.onSendGuestInput) return;
+    const p = this.readP1Input();
+    this.onSendGuestInput({
+      up: p.up,
+      down: p.down,
+      left: p.left,
+      right: p.right,
+      joyX: Number(this.joyX.toFixed(2)),
+      joyZ: Number(this.joyZ.toFixed(2)),
+      attack: Boolean(pulse?.attack || p.attack),
+      attackHeld: this.touchAttackHeld,
+      skill1: Boolean(pulse?.skill1 || p.skill1),
+      skill2: Boolean(pulse?.skill2 || p.skill2),
+      skill3: Boolean(pulse?.skill3 || p.skill3),
+      sub: Boolean(pulse?.sub || p.sub),
+      summon: Boolean(pulse?.summon || p.summon),
+      ult: Boolean(pulse?.ult || p.ult),
+      gum: Boolean(pulse?.gum || p.gum),
+      dash: Boolean(pulse?.dash || p.dash),
+    });
+  }
+
+  private readRemoteP2Input(): PlayerInput {
+    const r = this.remoteP2Input;
+    const take = (k: string) => {
+      const has = this.remoteP2Queue.has(k);
+      if (has) this.remoteP2Queue.delete(k);
+      return has;
+    };
+    return {
+      up: Boolean(r?.up || (r && r.joyZ < -0.22)),
+      down: Boolean(r?.down || (r && r.joyZ > 0.22)),
+      left: Boolean(r?.left || (r && r.joyX < -0.22)),
+      right: Boolean(r?.right || (r && r.joyX > 0.22)),
+      attack: take('attack') || Boolean(r?.attackHeld),
+      skill1: take('skill1'),
+      skill2: take('skill2'),
+      skill3: take('skill3'),
+      sub: take('sub'),
+      summon: take('summon'),
+      ult: take('ult'),
+      gum: take('gum'),
+      dash: take('dash'),
+    };
+  }
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    const code = e.code;
+    if (
+      [
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'Space',
+      ].includes(code)
+    ) {
+      e.preventDefault();
+    }
+    if (!this.keys.has(code)) {
+      this.keyBuffer.set(code, 0.16);
+    }
+    this.keys.add(code);
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private hasBuffered(...codes: string[]): boolean {
+    return codes.some((c) => (this.keyBuffer.get(c) ?? 0) > 0);
+  }
+
+  private consumeBuffered(...codes: string[]): void {
+    codes.forEach((c) => this.keyBuffer.delete(c));
+  }
+
+  private tickKeyBuffer(dt: number): void {
+    for (const [k, ttl] of this.keyBuffer.entries()) {
+      if (ttl - dt <= 0) this.keyBuffer.delete(k);
+      else this.keyBuffer.set(k, ttl - dt);
+    }
+  }
+
+  private readP1Input(): PlayerInput {
+    const solo = this.config.mode === 'ai';
+    return {
+      up: this.keys.has('KeyW') || (solo && this.keys.has('ArrowUp')) || this.joyZ < -0.22,
+      down: this.keys.has('KeyS') || (solo && this.keys.has('ArrowDown')) || this.joyZ > 0.22,
+      left: this.keys.has('KeyA') || (solo && this.keys.has('ArrowLeft')) || this.joyX < -0.22,
+      right: this.keys.has('KeyD') || (solo && this.keys.has('ArrowRight')) || this.joyX > 0.22,
+      attack:
+        this.hasBuffered('KeyJ', 'TouchAttack') ||
+        (solo && this.hasBuffered('Space')) ||
+        this.touchAttackHeld,
+      skill1: this.hasBuffered('KeyK'),
+      skill2: this.hasBuffered('KeyL'),
+      skill3: this.hasBuffered('Semicolon', 'KeyN'),
+      sub: this.hasBuffered('KeyU'),
+      summon: this.hasBuffered('KeyI'),
+      ult: this.hasBuffered('KeyO'),
+      gum: this.hasBuffered('KeyH'),
+      dash: this.hasBuffered('ShiftLeft', 'ShiftRight', 'KeyQ'),
+    };
+  }
+
+  private readP2Input(): PlayerInput {
+    return {
+      up: this.keys.has('ArrowUp'),
+      down: this.keys.has('ArrowDown'),
+      left: this.keys.has('ArrowLeft'),
+      right: this.keys.has('ArrowRight'),
+      attack: this.hasBuffered('Numpad1', 'Digit1'),
+      skill1: this.hasBuffered('Numpad2', 'Digit2'),
+      skill2: this.hasBuffered('Numpad3', 'Digit3'),
+      skill3: this.hasBuffered('Numpad4', 'Digit4'),
+      sub: this.hasBuffered('Numpad5', 'Digit5'),
+      summon: this.hasBuffered('Numpad6', 'Digit6'),
+      gum: this.hasBuffered('Numpad7', 'Digit7'),
+      ult: this.hasBuffered('Numpad8', 'Digit8'),
+      dash: this.hasBuffered('Numpad0', 'Digit0'),
+    };
+  }
+
+  private update(dt: number): void {
+    // Guest mode: stream local inputs to Host and render Host's authoritative frames!
+    if (this.config.netRole === 'guest') {
+      this.guestInputAcc += dt;
+      const hasAction =
+        this.hasBuffered('KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'KeyN', 'KeyU', 'KeyI', 'KeyO', 'KeyH', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'Space');
+      if (hasAction || this.guestInputAcc >= 1 / 30) {
+        this.guestInputAcc = 0;
+        this.emitGuestInput();
+        this.keyBuffer.clear();
+      }
+      return;
+    }
+
+    // Trauma decays in real time even during hit-stop!
+    this.trauma = Math.max(0, this.trauma - 2.3 * dt);
+
+    // Host broadcasts authoritative state frames to Guest at ~30Hz!
+    if (this.config.netRole === 'host' && this.onSyncFrame) {
+      this.syncAcc += dt;
+      if (this.syncAcc >= 1 / 30) {
+        this.syncAcc = 0;
+        this.onSyncFrame(this.serializeFrame());
+      }
+    }
+
+    // Handle Ultimate manga cut-in freeze
+    if (this.cutIn && this.cutIn.active) {
+      this.cutIn.timer += dt;
+      if (this.cutIn.timer >= this.cutIn.duration) {
+        this.cutIn.active = false;
+        this.cutIn = null;
+      }
+      return;
+    }
+
+    // Handle Hit-stop (preserve input buffer during freeze!)
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
+
+    this.time += dt;
+
+    // Phase state machine
+    if (this.phase === 'intro') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0.45 && this.bannerText !== '开战！') {
+        this.bannerText = '开战！';
+        this.bannerSub = 'FIGHT!!';
+        sound.meow(true);
+      }
+      if (this.phaseTimer <= 0) {
+        this.phase = 'fighting';
+        this.bannerText = '';
+        this.bannerSub = '';
+      }
+      this.tickKeyBuffer(dt);
+      this.emitHUD();
+      return;
+    }
+
+    if (this.phase === 'round_over') {
+      this.updateParticles(dt);
+      this.updateFloats(dt);
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) {
+        if (this.p1.wins >= 2 || this.p2.wins >= 2) {
+          this.phase = 'match_over';
+          this.winner = this.p1.wins > this.p2.wins ? 1 : 2;
+          const winCat = this.winner === 1 ? this.p1 : this.p2;
+          this.bannerText = `${winCat.loadout.customName} 称霸吴斗赛！`;
+          this.bannerSub = `最终比分 ${this.p1.wins} : ${this.p2.wins}`;
+          sound.gong();
+        } else {
+          // Naruto BO3 style: pause for players to pick a DIFFERENT cat for the next round!
+          this.phase = 'pick_next';
+          this.bannerText = `第 ${this.round + 1} 回合 · 换猫登场！`;
+          this.bannerSub = '每回合可选不一样的猫继续 BO3 对决！';
+        }
+      }
+      this.tickKeyBuffer(dt);
+      this.emitHUD();
+      return;
+    }
+
+    if (this.phase === 'pick_next' || this.phase === 'match_over') {
+      this.updateParticles(dt);
+      this.updateFloats(dt);
+      this.keyBuffer.clear();
+      return;
+    }
+
+    // Active fighting!
+    this.roundTimer = Math.max(0, this.roundTimer - dt);
+    sound.setBgmUrgent(this.roundTimer <= 15);
+
+    const p1In = this.readP1Input();
+    const p2In =
+      this.config.mode === 'online'
+        ? this.readRemoteP2Input()
+        : this.config.mode === 'pvp'
+          ? this.readP2Input()
+          : this.computeAIInput(this.p2, this.p1, dt);
+
+    this.updateFighter(this.p1, this.p2, p1In, dt);
+    this.updateFighter(this.p2, this.p1, p2In, dt);
+
+    this.updateProjectiles(dt);
+    this.updateSummons(dt);
+    this.updateHazards(dt);
+    this.updateParticles(dt);
+    this.updateVfx(dt);
+    this.updateFloats(dt);
+
+    // Check KO or Timeout
+    if (this.p1.hp <= 0 || this.p2.hp <= 0 || this.roundTimer <= 0) {
+      this.finishRound();
+    }
+
+    this.tickKeyBuffer(dt);
+
+    this.hudAcc += dt;
+    if (this.hudAcc >= 0.05) {
+      this.hudAcc = 0;
+      this.emitHUD();
+    }
+  }
+
+  private finishRound(): void {
+    this.phase = 'round_over';
+    this.phaseTimer = 2.4;
+    this.addTrauma(0.75);
+    this.hitStopTimer = 0.14;
+    sound.gong();
+
+    const p1Pct = this.p1.hp / this.p1.maxHp;
+    const p2Pct = this.p2.hp / this.p2.maxHp;
+    const isWinter = this.arena.id === 'winter_snow';
+
+    if (p1Pct > p2Pct) {
+      this.p1.wins += 1;
+      this.p1.state = 'victory';
+      this.p2.state = this.p2.hp <= 0 ? 'ko' : 'knockdown';
+      if (this.p2.hp <= 0) {
+        this.statsP2.dingDongCount += 1;
+        sound.freezeDingDong();
+        this.spawnRing(this.p2.x, this.p2.z - 25, '#38BDF8', 150);
+        this.spawnFloat(
+          this.p2.x,
+          this.p2.z - 122,
+          isWinter ? '❄ 速冻变僵硬·叮咚基!!' : '变僵硬了·叮咚基!!',
+          '#38BDF8',
+          22,
+          true,
+        );
+        this.bannerText = isWinter ? 'K.O. · 速冻叮咚基!!' : 'K.O. · 僵硬叮咚基!!';
+        this.bannerSub = `${this.p2.loadout.customName} 变僵硬成了叮咚基！${this.p1.loadout.customName} 胜！`;
+      } else {
+        this.bannerText = '时间到！';
+        this.bannerSub = `${this.p1.loadout.customName} 拿下第 ${this.round} 局！`;
+      }
+    } else if (p2Pct > p1Pct) {
+      this.p2.wins += 1;
+      this.p2.state = 'victory';
+      this.p1.state = this.p1.hp <= 0 ? 'ko' : 'knockdown';
+      if (this.p1.hp <= 0) {
+        this.statsP1.dingDongCount += 1;
+        sound.freezeDingDong();
+        this.spawnRing(this.p1.x, this.p1.z - 25, '#38BDF8', 150);
+        this.spawnFloat(
+          this.p1.x,
+          this.p1.z - 122,
+          isWinter ? '❄ 速冻变僵硬·叮咚基!!' : '变僵硬了·叮咚基!!',
+          '#38BDF8',
+          22,
+          true,
+        );
+        this.bannerText = isWinter ? 'K.O. · 速冻叮咚基!!' : 'K.O. · 僵硬叮咚基!!';
+        this.bannerSub = `${this.p1.loadout.customName} 变僵硬成了叮咚基！${this.p2.loadout.customName} 胜！`;
+      } else {
+        this.bannerText = '时间到！';
+        this.bannerSub = `${this.p2.loadout.customName} 拿下第 ${this.round} 局！`;
+      }
+    } else {
+      this.bannerText = '平局！';
+      this.bannerSub = '双方残血互挠不相上下！';
+    }
+    this.emitHUD();
+  }
+
+  private updateFighter(f: Fighter, foe: Fighter, input: PlayerInput, dt: number): void {
+    // Smooth damage trail bar
+    if (f.trailHp > f.hp) {
+      f.trailHp = Math.max(f.hp, f.trailHp - f.maxHp * 0.45 * dt);
+    } else {
+      f.trailHp = f.hp;
+    }
+
+    // Recover spring scale
+    f.scaleX += (1 - f.scaleX) * Math.min(1, dt * 14);
+    f.scaleY += (1 - f.scaleY) * Math.min(1, dt * 14);
+    f.hitFlash = Math.max(0, f.hitFlash - dt * 4.5);
+
+    // Cooldowns & timers (Coder Desk BUFF: +15% faster CD; Sphynx Passive: +20% faster CD when close!)
+    const distToFoePre = Math.hypot(f.x - foe.x, (f.z - foe.z) * 1.4);
+    let cdRate = this.arena.id === 'coder_desk' ? 1.15 : 1.0;
+    if (f.breed.id === 'sphynx' && distToFoePre < 185) cdRate *= 1.2;
+    f.cdSkill1 = Math.max(0, f.cdSkill1 - dt * cdRate);
+    f.cdSkill2 = Math.max(0, f.cdSkill2 - dt * cdRate);
+    f.cdSkill3 = Math.max(0, f.cdSkill3 - dt * cdRate);
+    f.cdSummon = Math.max(0, f.cdSummon - dt * cdRate);
+    // Substitution cooldown is strictly 15s real-time (Naruto Mobile standard!)
+    f.cdSub = Math.max(0, f.cdSub - dt);
+    f.cdGum = Math.max(0, f.cdGum - dt);
+    f.cdDash = Math.max(0, f.cdDash - dt);
+    f.gumSplatTimer = Math.max(0, f.gumSplatTimer - dt);
+    f.tabbySubBuffTimer = Math.max(0, f.tabbySubBuffTimer - dt);
+    f.recentUltTimer = Math.max(0, f.recentUltTimer - dt);
+    f.shieldTimer = Math.max(0, f.shieldTimer - dt);
+    f.atkBuffTimer = Math.max(0, f.atkBuffTimer - dt);
+    f.vulnTimer = Math.max(0, f.vulnTimer - dt);
+    f.lagTimer = Math.max(0, f.lagTimer - dt);
+    f.wetTimer = Math.max(0, f.wetTimer - dt);
+    f.frostTimer = Math.max(0, f.frostTimer - dt);
+    f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+    f.superArmorTimer = Math.max(0, f.superArmorTimer - dt);
+    f.cowPanicCd = Math.max(0, f.cowPanicCd - dt);
+    f.inBoxTimer = Math.max(0, f.inBoxTimer - dt);
+    f.liquidTimer = Math.max(0, f.liquidTimer - dt);
+    f.slowTimer = Math.max(0, f.slowTimer - dt);
+    const wasPancake = f.pancakeTimer > 0;
+    f.pancakeTimer = Math.max(0, f.pancakeTimer - dt);
+    if (wasPancake && f.pancakeTimer === 0) {
+      f.scaleX = 0.75;
+      f.scaleY = 1.35;
+      sound.cucumberBoing();
+      this.spawnFloat(f.x, f.z - 88, '🫧 嘭! 猫饼充气复原!', '#38BDF8', 15);
+    }
+    f.boxTrappedTimer = Math.max(0, f.boxTrappedTimer - dt);
+
+    if (f.comboResetTimer > 0) {
+      f.comboResetTimer -= dt;
+      if (f.comboResetTimer <= 0) f.comboStep = 0;
+    }
+    if (f.comboLandedTimer > 0) {
+      f.comboLandedTimer -= dt;
+      if (f.comboLandedTimer <= 0) f.comboLanded = 0;
+    }
+    if (f.comboTakenReset > 0) {
+      f.comboTakenReset -= dt;
+      if (f.comboTakenReset <= 0) {
+        f.comboTakenHits = 0;
+        f.comboTakenDamage = 0;
+      }
+    }
+
+    // Low passive chakra drip so SKILL HITS (蹭豆) are the real Naruto way to earn beans!
+    const chakraRate = this.arena.id === 'living_room' ? 0.045 : 0.02;
+    f.chakra = Math.min(MAX_CHAKRA, f.chakra + dt * chakraRate);
+
+    // Stamina regeneration (Coder Desk warm zone BUFF / Midnight Alley rain DEBUFF!)
+    let staRegen = 12.5 + f.breed.stats.sta * 0.16;
+    if (this.arena.id === 'midnight_alley') {
+      staRegen *= 0.78;
+    }
+    const distToFoe = Math.hypot(f.x - foe.x, (f.z - foe.z) * 1.4);
+
+    if (this.arena.id === 'coder_desk' && Math.abs(f.x - STAGE_W / 2) < 130 && f.z < FLOOR_Z_MIN + 90) {
+      staRegen += 16;
+    }
+
+    // Winter Snow: standing on center ice builds frostbite DEBUFF; standing by side braziers thaws!
+    const onWinterIce =
+      this.arena.id === 'winter_snow' &&
+      Math.abs(f.x - STAGE_W / 2) < 210 &&
+      Math.abs(f.z - ((FLOOR_Z_MIN + FLOOR_Z_MAX) / 2 + 12)) < 62 &&
+      f.y <= 4;
+    if (onWinterIce) {
+      f.iceStandTimer += dt;
+      if (f.iceStandTimer >= 2.2) {
+        f.iceStandTimer = 0;
+        f.frostTimer = 2.6;
+        sound.freezeDingDong();
+        this.spawnFloat(f.x, f.z - 94, '❄ 冰面冻爪! 移速-22%', '#38BDF8', 16, true);
+      }
+    } else {
+      f.iceStandTimer = Math.max(0, f.iceStandTimer - dt * 1.5);
+    }
+    if (
+      this.arena.id === 'winter_snow' &&
+      f.z < FLOOR_Z_MIN + 70 &&
+      (Math.abs(f.x - 135) < 62 || Math.abs(f.x - (STAGE_W - 135)) < 62)
+    ) {
+      f.frostTimer = 0;
+      staRegen += 10;
+    }
+
+    if (f.state === 'bitten') {
+      f.statusTag = '🌪 布鲁斯大旋风狂甩中!!';
+    } else if (f.pancakeTimer > 0) {
+      f.statusTag = `🫓 被大运压成猫饼! (${f.pancakeTimer.toFixed(1)}s)`;
+    } else if (f.boxTrappedTimer > 0) {
+      f.statusTag = '📦 纸箱套头晕头转向!';
+    } else if (f.tauntedTo) {
+      f.statusTag = '🔴 瞳孔放大·发癫追红点!';
+    } else if (f.state === 'chewing') {
+      f.statusTag = '🫧 嚼口香糖回血中...';
+    } else if (f.atkBuffTimer > 0) {
+      f.statusTag = '🐟 BUFF: 小鱼干狂暴 攻+25%';
+    } else if (f.shieldTimer > 0) {
+      f.statusTag =
+        f.breed.id === 'calico' && f.calicoSoul === 2
+          ? '⚪ 三花·白魂 (招财护盾)'
+          : '📦 BUFF: 纸箱护盾 减伤30%';
+    } else if (f.vulnTimer > 0) {
+      f.statusTag = '🥒 DEBUFF: 黄瓜惊魂 易伤+25%';
+    } else if (f.frostTimer > 0) {
+      f.statusTag = '❄ DEBUFF: 冻爪减速 -22%';
+    } else if (f.lagTimer > 0) {
+      f.statusTag = '💻 DEBUFF: 404卡顿 -25%';
+    } else if (f.wetTimer > 0) {
+      f.statusTag = '💧 DEBUFF: 湿身打滑 -20%';
+    } else if (f.tabbySubBuffTimer > 0) {
+      f.statusTag = '🐾 被动: 田园武魂 攻+25% 蹭豆+';
+    } else if (f.breed.id === 'calico') {
+      f.statusTag =
+        f.calicoSoul === 0
+          ? '🟠 三花·橘魂 (攻+12%)'
+          : f.calicoSoul === 1
+            ? '⚫ 三花·黑魂 (移速+17%)'
+            : '⚪ 三花·白魂 (招财护盾)';
+    } else if (f.breed.id === 'sphynx' && distToFoe < 185) {
+      staRegen *= 2.0;
+      f.statusTag = '🔥 被动: 量子恒温 回耐x2 CD+20%';
+    } else if (f.liquidTimer > 0) {
+      f.statusTag = 'cat.state="liquid"';
+    } else if (f.overclockCrit) {
+      f.statusTag = '大脑过载·必暴!';
+    } else if (f.inBoxTimer > 0) {
+      f.statusTag = 'Box.obsess() 钻箱子';
+    } else if (f.gumSplatTimer > 0) {
+      f.statusTag = '口香糖糊脸了!!';
+    } else if (f.state === 'panting') {
+      f.statusTag = '耐力耗尽·瘫成猫饼';
+    } else {
+      f.statusTag = '';
+    }
+
+    if (f.state !== 'attack' && f.state !== 'skill' && f.state !== 'ultimate') {
+      f.stamina = Math.min(f.maxStamina, f.stamina + staRegen * dt);
+    }
+
+    // Always allow Substitution (替身术) to break out of hurt / stun / bitten!
+    if (input.sub) {
+      this.trySubstitution(f, foe);
+    }
+
+    // Innate quirky cat codes ticking
+    this.updateQuirkyCodes(f, foe, dt);
+
+    // Gravity & 2.5D movement integration
+    if (f.y > 0 || f.vy > 0) {
+      f.vy -= GRAVITY * dt;
+      f.y += f.vy * dt;
+      if (f.y <= 0) {
+        f.y = 0;
+        if (f.vy < -320 && (f.state === 'hurt' || f.state === 'knockdown')) {
+          // Ground bounce!
+          f.vy = Math.abs(f.vy) * 0.32;
+          if (f.vy < 140) f.vy = 0;
+          this.spawnDust(f.x, f.z, 6);
+          sound.hit(false);
+        } else {
+          f.vy = 0;
+        }
+      }
+    }
+
+    f.x += f.vx * dt;
+    f.z += f.vz * dt;
+    // Wall clamp & Maine Coon Gravity.push wall-bounce!
+    if (f.x < this.arenaXMin) {
+      f.x = this.arenaXMin;
+      if (f.vx < -220 && f.state === 'hurt') {
+        f.vx = 180;
+        f.vy = Math.max(f.vy, 260);
+        this.spawnFloat(f.x + 20, f.z - 60, '撞墙弹飞!', '#F59E0B', 20);
+        this.addTrauma(0.3);
+      }
+    } else if (f.x > this.arenaXMax) {
+      f.x = this.arenaXMax;
+      if (f.vx > 220 && f.state === 'hurt') {
+        f.vx = -180;
+        f.vy = Math.max(f.vy, 260);
+        this.spawnFloat(f.x - 20, f.z - 60, '撞墙弹飞!', '#F59E0B', 20);
+        this.addTrauma(0.3);
+      }
+    }
+    f.z = Math.max(this.arenaZMin, Math.min(this.arenaZMax, f.z));
+
+    // Friction (slippery on winter ice OR when wet in living room!)
+    const drag = f.y > 0 ? 1.8 : onWinterIce || f.wetTimer > 0 ? 3.5 : 9.5;
+    f.vx *= Math.max(0, 1 - drag * dt);
+    f.vz *= Math.max(0, 1 - drag * dt);
+
+    // State handling
+    if (f.state === 'bitten') {
+      // Held tightly by the big dog summon!
+      f.vx = 0;
+      f.vz = 0;
+      const dog = this.summons.find((s) => s.id === f.bittenBySummonId && s.state === 'biting');
+      if (!dog) {
+        f.bittenBySummonId = null;
+        f.state = 'idle';
+      }
+      return;
+    }
+
+    if (f.tauntedTo) {
+      // Chasing laser dot uncontrollably!
+      const dx = f.tauntedTo.x - f.x;
+      const dz = f.tauntedTo.z - f.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const spd = 280;
+      f.vx = (dx / d) * spd;
+      f.vz = (dz / d) * spd * 0.65;
+      f.facing = dx >= 0 ? 1 : -1;
+      f.state = 'run';
+      f.stateTimer -= dt;
+      if (f.stateTimer <= 0) {
+        f.tauntedTo = null;
+        f.state = 'idle';
+      }
+      return;
+    }
+
+    if (f.state === 'chewing') {
+      // Channeling bubblegum heal! Player can move/cancel early or finish for big POP heal!
+      f.vx *= 0.7;
+      f.vz *= 0.7;
+      f.stateTimer -= dt;
+      f.gumProgress = Math.min(1, 1 - f.stateTimer / 2.2);
+      f.gumTickTimer -= dt;
+      if (f.gumTickTimer <= 0 && f.stateTimer > 0.1) {
+        f.gumTickTimer = 0.48;
+        const tickHeal = Math.round(f.maxHp * 0.045);
+        f.hp = Math.min(f.maxHp, f.hp + tickHeal);
+        this.statsOf(f.id).gumHealed += tickHeal;
+        sound.gumChew();
+        this.spawnFloat(f.x, f.z - 88, `嚼嚼 +${tickHeal}HP`, '#4ADE80', 17);
+      }
+      // Allow emergency cancel into movement/attack if player holds direction + attack
+      if (input.attack || input.skill1 || input.skill2 || input.dash) {
+        f.gumProgress = 0;
+        f.state = 'idle';
+        f.stateTimer = 0;
+      } else if (f.stateTimer <= 0) {
+        const finalHeal = Math.round(f.maxHp * 0.06);
+        f.hp = Math.min(f.maxHp, f.hp + finalHeal);
+        this.statsOf(f.id).gumHealed += finalHeal;
+        f.gumProgress = 0;
+        f.state = 'idle';
+        sound.gumPop(false);
+        this.spawnRing(f.x + f.facing * 26, f.z - 42, '#F472B6', 75);
+        this.spawnFloat(f.x, f.z - 98, `🫧 啪! 口香糖大回血 +${finalHeal}HP!`, '#F472B6', 18, true);
+      }
+      return;
+    }
+
+    if (f.state === 'hurt' || f.state === 'stun' || f.state === 'knockdown' || f.state === 'panting') {
+      f.stateTimer -= dt;
+      if (f.stateTimer <= 0 && f.y <= 1) {
+        if (f.state === 'knockdown') {
+          f.invulnTimer = 0.75; // Naruto-style wakeup protection!
+          f.comboTakenHits = 0;
+          f.comboTakenDamage = 0;
+        }
+        f.state = 'idle';
+      }
+      return;
+    }
+
+    if (f.state === 'attack' || f.state === 'skill' || f.state === 'ultimate') {
+      this.updateActiveAttack(f, foe, dt);
+      return;
+    }
+
+    // Free neutral movement & action triggers!
+    let mx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    let mz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+    // Use smooth continuous analog vector from mobile virtual joystick when active!
+    if (f.id === 1 && Math.hypot(this.joyX, this.joyZ) > 0.16) {
+      mx = this.joyX;
+      mz = this.joyZ;
+    } else if (
+      f.id === 2 &&
+      this.config.mode === 'online' &&
+      this.remoteP2Input &&
+      Math.hypot(this.remoteP2Input.joyX, this.remoteP2Input.joyZ) > 0.16
+    ) {
+      mx = this.remoteP2Input.joyX;
+      mz = this.remoteP2Input.joyZ;
+    }
+    if (mx !== 0 || mz !== 0) {
+      const len = Math.max(1, Math.hypot(mx, mz));
+      mx /= len;
+      mz /= len;
+      let speed = 205 + f.breed.stats.agi * 1.95;
+      if (this.arena.id === 'midnight_alley') speed *= 1.18; // Night hunter BUFF!
+      // Cow Passive: 癫狂连击 (up to +15% speed from combo hits!)
+      if (f.breed.id === 'cow' && f.comboLanded > 0) {
+        speed *= 1 + Math.min(0.15, f.comboLanded * 0.025);
+      }
+      // Calico Passive 【三色基因轮转】: Black Soul -> +17% movement speed!
+      if (f.breed.id === 'calico' && f.calicoSoul === 1) {
+        speed *= 1.17;
+      }
+      if (f.liquidTimer > 0) speed *= 1.35;
+      if (f.pancakeTimer > 0) speed *= 0.72; // Flat cat pancake drags along ground!
+      if (f.breed.id !== 'sphynx') {
+        if (f.slowTimer > 0) speed *= 0.65;
+        if (f.lagTimer > 0) speed *= 0.75;
+        if (f.wetTimer > 0) speed *= 0.8;
+        if (f.frostTimer > 0) speed *= 0.78;
+      } else if (f.wetTimer > 0) {
+        // Sphynx hates water -> zoomies speedup instead!
+        speed *= 1.22;
+      }
+      f.vx = mx * speed;
+      f.vz = mz * speed * 0.62;
+      if (mx !== 0) f.facing = mx > 0 ? 1 : -1;
+      f.state = 'run';
+
+      // Ragdoll static charge builds while moving!
+      if (f.breed.id === 'ragdoll') {
+        f.staticCharge = Math.min(1, f.staticCharge + dt * 0.19);
+      }
+    } else {
+      f.state = 'idle';
+    }
+
+    // Z/X Quick Dash (瞬步闪避 — dodge Dayun Truck & chase bubblegum healers!)
+    if (input.dash) {
+      this.tryDash(f, mx !== 0 ? Math.sign(mx) : f.facing, Math.sign(mz));
+    }
+
+    // Action priority: Ult -> Summon -> Gum -> Skill3 -> Skill2 -> Skill1 -> Attack
+    if (input.ult) this.executeAction(f, foe, 'ult');
+    else if (input.summon) this.executeAction(f, foe, 'summon');
+    else if (input.gum) this.executeAction(f, foe, 'gum');
+    else if (input.skill3) this.executeAction(f, foe, 'skill3');
+    else if (input.skill2) this.executeAction(f, foe, 'skill2');
+    else if (input.skill1) this.executeAction(f, foe, 'skill1');
+    else if (input.attack) this.executeAction(f, foe, 'attack');
+  }
+
+  private updateQuirkyCodes(f: Fighter, foe: Fighter, dt: number): void {
+    // 1. Orange Cat: OrangeBrain.share() // 404
+    if (f.breed.id === 'orange' && !f.overclockCrit && f.state === 'idle' || (f.breed.id === 'orange' && !f.overclockCrit && f.state === 'run')) {
+      f.orangeTimer -= dt;
+      if (f.orangeTimer <= 0) {
+        f.orangeTimer = 13 + Math.random() * 4;
+        f.state = 'stun';
+        f.stateTimer = 0.35;
+        f.overclockCrit = true;
+        sound.glitch();
+        this.spawnFloat(f.x, f.z - 88, 'OrangeBrain 404 -> 下击必暴!', '#F59E0B', 16, true);
+      }
+    }
+
+    // 2. Ragdoll: StaticFur.discharge()
+    if (f.breed.id === 'ragdoll' && f.staticCharge >= 1) {
+      const dist = Math.hypot(f.x - foe.x, (f.z - foe.z) * 1.4);
+      if (dist < 120 && foe.invulnTimer <= 0) {
+        f.staticCharge = 0;
+        sound.glitch();
+        this.spawnRing(f.x, f.z - 25, '#38BDF8', 105);
+        this.spawnFloat(f.x, f.z - 90, 'StaticFur.discharge() 静电啪!', '#38BDF8', 17, true);
+        const dir = foe.x >= f.x ? 1 : -1;
+        this.applyHit(f, foe, {
+          damage: 74,
+          knockX: dir * 320,
+          launchY: 220,
+          stun: 0.6,
+          heavy: true,
+          tag: '静电麻痹!',
+        });
+      }
+    }
+
+    // 3. Patch: Tail.rebellion()
+    if (f.patch.id === 'tail_rebellion' && f.state !== 'ko' && f.state !== 'knockdown') {
+      f.tailTimer -= dt;
+      if (f.tailTimer <= 0) {
+        f.tailTimer = 8.2;
+        sound.swipe(1.4);
+        this.spawnRing(f.x, f.z - 22, '#EC4899', 88);
+        this.spawnFloat(f.x, f.z - 86, 'Err404: 尾巴叛变! (-1)', '#EC4899', 16, true);
+        f.hp = Math.max(1, f.hp - 1);
+        const dist = Math.hypot(f.x - foe.x, (f.z - foe.z) * 1.35);
+        if (dist < 118) {
+          const dir = foe.x >= f.x ? 1 : -1;
+          this.applyHit(f, foe, {
+            damage: 58,
+            knockX: dir * 340,
+            launchY: 260,
+            stun: 0.5,
+            heavy: true,
+            tag: '尾鞭暴抽!',
+          });
+        }
+      }
+    }
+  }
+
+  private trySubstitution(f: Fighter, foe: Fighter): void {
+    if (f.cdSub > 0 || f.state === 'ko' || f.state === 'victory') return;
+    if (f.id === 1) this.consumeBuffered('KeyU', 'ShiftLeft');
+    else this.consumeBuffered('Numpad5', 'Digit5');
+
+    // Authentic Naruto Mobile rule: Substitution costs 1 Chakra Bean (扣1个奥义点) & has 15s CD!
+    if (f.chakra < SUB_CHAKRA_COST) {
+      this.spawnFloat(f.x, f.z - 84, '奥义豆不足! 替身需扣1豆', '#EF4444', 15, true);
+      return;
+    }
+
+    f.chakra = Math.max(0, f.chakra - SUB_CHAKRA_COST);
+    f.cdSub = SUB_COOLDOWN;
+    this.statsOf(f.id).subsUsed += 1;
+    sound.substitute();
+
+    // Release dog bite if currently bitten!
+    if (f.bittenBySummonId !== null) {
+      const dog = this.summons.find((s) => s.id === f.bittenBySummonId);
+      if (dog) {
+        dog.state = 'done';
+        dog.life = 0;
+      }
+      f.bittenBySummonId = null;
+    }
+    f.tauntedTo = null;
+
+    // Leave comic cardboard/log decoy at old position
+    this.particles.push({
+      x: f.x,
+      y: f.z - f.y,
+      vx: 0,
+      vy: -20,
+      size: 36,
+      color: '#C99660',
+      life: 0.75,
+      maxLife: 0.75,
+      kind: 'decoy',
+    });
+    this.spawnSmoke(f.x, f.z - 25, 10);
+
+    // Teleport behind opponent (respecting active arena size bounds)!
+    const behindX = foe.x - foe.facing * 95;
+    f.x = Math.max(this.arenaXMin + 20, Math.min(this.arenaXMax - 20, behindX));
+    f.z = foe.z;
+    f.y = 18;
+    f.vy = 0;
+    f.vx = 0;
+    f.vz = 0;
+    f.facing = foe.x >= f.x ? 1 : -1;
+    f.state = 'idle';
+    f.stateTimer = 0;
+    f.invulnTimer = 0.85;
+    f.comboTakenHits = 0;
+    f.comboTakenDamage = 0;
+
+    this.spawnSmoke(f.x, f.z - 25, 8);
+    this.spawnFloat(f.x, f.z - 88, '纸箱替身术!! (-1豆 · 15sCD)', '#14B8A6', 19, true);
+
+    // Tabby passive & innate code: 田园武魂 (+16% ATK & bonus chakra for 3.5s) + Box.obsess() heal!
+    if (f.breed.id === 'tabby') {
+      const heal = Math.round(f.maxHp * 0.06);
+      f.hp = Math.min(f.maxHp, f.hp + heal);
+      f.inBoxTimer = 0.55;
+      f.tabbySubBuffTimer = 3.5;
+      this.spawnFloat(f.x, f.z - 115, `田园武魂! 攻+16% +${heal}HP`, '#10B981', 16, true);
+    }
+
+    // Patch: cat.state = "liquid"
+    if (f.patch.id === 'liquid_cat') {
+      f.liquidTimer = 2.5;
+      sound.glitch();
+      this.spawnFloat(f.x, f.z - 116, 'cat.state = "liquid"!', '#06B6D4', 16, true);
+    }
+  }
+
+  private tryDash(f: Fighter, dirX: number, dirZ: number): void {
+    if (f.cdDash > 0 || f.stamina < 12 || (f.state !== 'idle' && f.state !== 'run')) return;
+    if (f.id === 1) this.consumeBuffered('ShiftLeft', 'ShiftRight', 'KeyQ');
+    else this.consumeBuffered('Numpad0', 'Digit0');
+
+    f.cdDash = 1.8;
+    this.spendStamina(f, 14);
+    f.invulnTimer = Math.max(f.invulnTimer, 0.2);
+    f.scaleX = 1.3;
+    f.scaleY = 0.78;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    f.vx = (dirX / len) * 760;
+    f.vz = (dirZ / len) * 520;
+    if (dirX !== 0) f.facing = dirX > 0 ? 1 : -1;
+    sound.dash();
+    this.spawnDust(f.x, f.z, 5);
+    this.vfxList.push({
+      kind: 'afterimage',
+      x: f.x,
+      y: f.z - f.y,
+      facing: f.facing,
+      color: f.id === 1 ? '#E84A27' : '#2255D4',
+      life: 0.28,
+      maxLife: 0.28,
+      appearance: f.loadout.appearance,
+    });
+  }
+
+  private spendStamina(f: Fighter, amount: number): boolean {
+    if (f.stamina <= 0) return false;
+    f.stamina = Math.max(0, f.stamina - amount);
+    if (f.stamina <= 0) {
+      // Exhaustion penalty -> brief panting cat-loaf after action or immediately if insufficient
+      return true;
+    }
+    return true;
+  }
+
+  private executeAction(
+    f: Fighter,
+    foe: Fighter,
+    kind: 'attack' | 'skill1' | 'skill2' | 'skill3' | 'summon' | 'sub' | 'ult' | 'gum',
+  ): void {
+    if (kind === 'sub') {
+      this.trySubstitution(f, foe);
+      return;
+    }
+    if (f.state !== 'idle' && f.state !== 'run') return;
+
+    // Consume buffered key cleanly for player input
+    if (f.id === 1) {
+      if (kind === 'attack') this.consumeBuffered('KeyJ', 'Space', 'TouchAttack');
+      if (kind === 'skill1') this.consumeBuffered('KeyK');
+      if (kind === 'skill2') this.consumeBuffered('KeyL');
+      if (kind === 'skill3') this.consumeBuffered('Semicolon', 'KeyN');
+      if (kind === 'summon') this.consumeBuffered('KeyI');
+      if (kind === 'ult') this.consumeBuffered('KeyO');
+      if (kind === 'gum') this.consumeBuffered('KeyH');
+    } else {
+      if (kind === 'attack') this.consumeBuffered('Numpad1', 'Digit1');
+      if (kind === 'skill1') this.consumeBuffered('Numpad2', 'Digit2');
+      if (kind === 'skill2') this.consumeBuffered('Numpad3', 'Digit3');
+      if (kind === 'skill3') this.consumeBuffered('Numpad4', 'Digit4');
+      if (kind === 'summon') this.consumeBuffered('Numpad6', 'Digit6');
+      if (kind === 'ult') this.consumeBuffered('Numpad8', 'Digit8');
+      if (kind === 'gum') this.consumeBuffered('Numpad7', 'Digit7');
+    }
+
+    if (kind === 'gum') {
+      if (f.cdGum > 0) return;
+      if (f.hp >= f.maxHp) {
+        this.spawnFloat(f.x, f.z - 80, '满血不用嚼口香糖!', '#F472B6', 14);
+        return;
+      }
+      f.cdGum = 13.0;
+      f.state = 'chewing';
+      f.stateTimer = 2.2;
+      f.gumTickTimer = 0.28;
+      f.gumProgress = 0.08;
+      f.vx = 0;
+      f.vz = 0;
+      sound.gumChew();
+      this.spawnFloat(f.x, f.z - 94, '🫧 掏出口香糖狂嚼回血!', '#F472B6', 17, true);
+      return;
+    }
+
+    // Face opponent if close-ish
+    if (Math.abs(foe.x - f.x) > 10) {
+      f.facing = foe.x >= f.x ? 1 : -1;
+    }
+
+    if (kind === 'ult') {
+      if (f.chakra < MAX_CHAKRA) {
+        this.spawnFloat(f.x, f.z - 75, '奥义豆不足 (需4豆)', '#94A3B8', 14);
+        return;
+      }
+      f.chakra = 0;
+      f.recentUltTimer = 2.6; // Enables classic Naruto "奥义蹭豆" when delayed skills hit during/after ult!
+      f.state = 'ultimate';
+      f.actionKind = 'ultimate';
+      f.stateTimer = 0.95;
+      f.animPhase = 0;
+      f.actionHitDone = false;
+      f.actionTickTimer = 0;
+      f.invulnTimer = 1.05;
+      f.superArmorTimer = 1.05;
+      sound.ultimate();
+      this.cutIn = {
+        active: true,
+        timer: 0,
+        duration: 0.72,
+        owner: f.id,
+        name: f.loadout.customName,
+        ultTitle: f.breed.ultimate.name,
+        appearance: f.loadout.appearance,
+        accent: f.breed.ultimate.accent,
+      };
+      return;
+    }
+
+    if (kind === 'summon') {
+      if (f.cdSummon > 0) return;
+      f.cdSummon = f.summon.cooldown;
+      this.spawnSummon(f, foe);
+      return;
+    }
+
+    if (kind === 'skill1') {
+      if (f.cdSkill1 > 0 || f.stamina < 8) return;
+      f.cdSkill1 = f.breed.skill1.cooldown;
+      this.spendStamina(f, f.breed.skill1.staminaCost);
+      f.state = 'skill';
+      f.actionKind = 'skill1';
+      f.stateTimer = 0.46;
+      f.animPhase = 0;
+      f.actionHitDone = false;
+      f.skillChakraGranted = false;
+      f.actionTickTimer = 0;
+      f.scaleX = 1.18;
+      f.scaleY = 0.85;
+      // Orange Passive 九层肥膘: below 40% HP skills gain super armor!
+      if (f.breed.id === 'orange' && f.hp < f.maxHp * 0.4) {
+        f.superArmorTimer = Math.max(f.superArmorTimer, 0.52);
+      }
+      if (f.breed.id === 'orange') {
+        f.vy = 520;
+        f.vx = f.facing * 260;
+        f.superArmorTimer = 0.48;
+      } else if (f.breed.id === 'cow') {
+        f.vx = f.facing * 430; // Balanced nerf from 560
+      } else if (f.breed.id === 'sphynx') {
+        f.vx = f.facing * 560;
+        f.liquidTimer = Math.max(f.liquidTimer, 0.45);
+      } else if (f.breed.id === 'calico') {
+        f.vx = f.facing * 240;
+        this.cycleCalicoSoul(f);
+      }
+      sound.meow(true);
+      this.spawnFloat(f.x, f.z - 84, f.breed.skill1.shortName + '!', f.breed.skill1.accent, 18, true);
+      if (f.patch.id === 'push_cup') this.spawnCupProjectile(f);
+      return;
+    }
+
+    if (kind === 'skill2') {
+      if (f.cdSkill2 > 0 || f.stamina < 8) return;
+      f.cdSkill2 = f.breed.skill2.cooldown;
+      this.spendStamina(f, f.breed.skill2.staminaCost);
+      f.state = 'skill';
+      f.actionKind = 'skill2';
+      f.stateTimer = 0.54;
+      f.animPhase = 0;
+      f.actionHitDone = false;
+      f.skillChakraGranted = false;
+      f.actionTickTimer = 0;
+      f.scaleX = 1.22;
+      f.scaleY = 0.82;
+      if (f.breed.id === 'orange' && f.hp < f.maxHp * 0.4) {
+        f.superArmorTimer = Math.max(f.superArmorTimer, 0.58);
+      }
+      if (f.breed.id === 'orange') {
+        f.vx = f.facing * 520;
+        f.superArmorTimer = 0.58;
+      } else if (f.breed.id === 'tabby') {
+        f.vx = f.facing * 540;
+        f.vy = 220;
+      } else if (f.breed.id === 'ragdoll') {
+        f.vx = -f.facing * 240;
+        f.vy = 200;
+      } else if (f.breed.id === 'calico') {
+        f.vx = f.facing * 480;
+        f.vy = 230;
+        this.cycleCalicoSoul(f);
+      }
+      sound.hiss();
+      this.spawnFloat(f.x, f.z - 84, f.breed.skill2.shortName + '!', f.breed.skill2.accent, 18, true);
+      if (f.patch.id === 'push_cup') this.spawnCupProjectile(f);
+      return;
+    }
+
+    if (kind === 'skill3') {
+      if (f.cdSkill3 > 0 || f.stamina < 8) return;
+      f.cdSkill3 = f.breed.skill3.cooldown;
+      this.spendStamina(f, f.breed.skill3.staminaCost);
+      f.state = 'skill';
+      f.actionKind = 'skill3';
+      f.stateTimer = 0.52;
+      f.animPhase = 0;
+      f.actionHitDone = false;
+      f.skillChakraGranted = false;
+      f.actionTickTimer = 0;
+      f.scaleX = 1.2;
+      f.scaleY = 0.84;
+      if (f.breed.id === 'orange' && f.hp < f.maxHp * 0.4) {
+        f.superArmorTimer = Math.max(f.superArmorTimer, 0.55);
+      }
+      if (f.breed.id === 'cow') {
+        // Blink behind opponent with brief invuln (respecting arena bounds)!
+        const behindX = Math.max(this.arenaXMin + 20, Math.min(this.arenaXMax - 20, foe.x - foe.facing * 72));
+        this.spawnSmoke(f.x, f.z - 22, 5);
+        f.x = behindX;
+        f.z = foe.z;
+        f.facing = foe.x >= f.x ? 1 : -1;
+        f.invulnTimer = 0.28;
+      } else if (f.breed.id === 'mainecoon') {
+        f.vx = f.facing * 480;
+        f.superArmorTimer = 0.45;
+      } else if (f.breed.id === 'tabby') {
+        // Step back invuln then dash punch!
+        f.vx = -f.facing * 260;
+        f.invulnTimer = 0.3;
+      } else if (f.breed.id === 'calico') {
+        f.vx = -f.facing * 150;
+        this.cycleCalicoSoul(f);
+      }
+      sound.meow(true);
+      this.spawnFloat(f.x, f.z - 86, f.breed.skill3.shortName + '!', f.breed.skill3.accent, 18, true);
+      if (f.patch.id === 'push_cup') this.spawnCupProjectile(f);
+      return;
+    }
+
+    // Choreographed 5-hit bespoke martial-arts PA per cat breed (low stamina cost so 5A shines in skill downtime!)
+    if (f.stamina < 3) {
+      f.state = 'panting';
+      f.stateTimer = 1.15;
+      this.spawnFloat(f.x, f.z - 75, '耐力耗尽...瘫了!', '#94A3B8', 16);
+      return;
+    }
+    this.spendStamina(f, 3.6);
+    f.comboStep = (f.comboStep % 5) + 1;
+    f.comboResetTimer = 0.92;
+    f.state = 'attack';
+    f.actionKind = `combo${f.comboStep}` as Fighter['actionKind'];
+    const bid = f.breed.id;
+    const speedFactor =
+      bid === 'sphynx' && Math.hypot(f.x - foe.x, f.z - foe.z) < 175
+        ? 0.82
+        : bid === 'tabby'
+          ? 0.98
+          : bid === 'cow'
+            ? 0.97
+            : bid === 'orange'
+              ? 1.12
+              : bid === 'mainecoon'
+                ? 1.06
+                : 1.0;
+    const stepDurations = [0.18, 0.2, 0.23, 0.25, 0.33];
+    f.stateTimer = stepDurations[f.comboStep - 1] * speedFactor;
+    f.animPhase = 0;
+    f.actionHitDone = false;
+
+    // Bespoke per-cat movement & special startup per PA step!
+    if (bid === 'orange') {
+      if (f.comboStep === 1) f.vx = f.facing * 100;
+      else if (f.comboStep === 2) f.vx = f.facing * 175; // Belly thrust!
+      else if (f.comboStep === 3) { f.vx = f.facing * 90; f.vy = Math.max(f.vy, 160); } // Sumo butt-drop!
+      else if (f.comboStep === 4) f.vx = f.facing * 240; // Orange barrel roll!
+      else { f.vx = f.facing * 210; f.vy = Math.max(f.vy, 250); f.superArmorTimer = Math.max(f.superArmorTimer, 0.16); }
+    } else if (bid === 'cow') {
+      if (f.comboStep <= 2) f.vx = f.facing * 155;
+      else if (f.comboStep === 3) { f.vx = f.facing * 190; f.vy = Math.max(f.vy, 90); }
+      else if (f.comboStep === 4) {
+        // Short agile flicker behind opponent if close!
+        if (Math.abs(foe.x - f.x) < 155 && Math.abs(foe.z - f.z) < 60) {
+          this.spawnSmoke(f.x, f.z - 18, 3);
+          f.x = Math.max(this.arenaXMin + 20, Math.min(this.arenaXMax - 20, foe.x - foe.facing * 56));
+          f.facing = foe.x >= f.x ? 1 : -1;
+        } else {
+          f.vx = f.facing * 220;
+        }
+      } else { f.vx = f.facing * 270; f.vy = Math.max(f.vy, 140); }
+    } else if (bid === 'mainecoon') {
+      if (f.comboStep <= 2) f.vx = f.facing * 115;
+      else if (f.comboStep === 3) { f.vx = f.facing * 130; f.vy = Math.max(f.vy, 110); }
+      else if (f.comboStep === 4) f.vx = f.facing * 245; // Lion shoulder charge!
+      else { f.vx = f.facing * 220; f.vy = Math.max(f.vy, 160); }
+    } else if (bid === 'ragdoll') {
+      if (f.comboStep <= 2) f.vx = f.facing * 95;
+      else if (f.comboStep === 3) { f.vx = f.facing * 110; f.vy = Math.max(f.vy, 100); }
+      else if (f.comboStep === 4) f.vx = -f.facing * 75; // Step-back mini hairball toss!
+      else { f.vx = -f.facing * 165; f.vy = Math.max(f.vy, 165); } // Fairy static kick-back!
+    } else if (bid === 'sphynx') {
+      if (f.comboStep === 1) f.vx = f.facing * 130;
+      else if (f.comboStep === 2 || f.comboStep === 3) {
+        f.vx = f.facing * (f.comboStep === 3 ? 280 : 195);
+        f.liquidTimer = Math.max(f.liquidTimer, 0.24); // Low liquid slide!
+      } else if (f.comboStep === 4) { f.vx = f.facing * 70; f.vy = Math.max(f.vy, 120); }
+      else { f.vx = f.facing * 270; }
+    } else if (bid === 'calico') {
+      if (f.comboStep <= 2) f.vx = f.facing * 125;
+      else if (f.comboStep === 3) f.vx = f.facing * 135;
+      else if (f.comboStep === 4) f.vx = -f.facing * 50; // Chic coin-flick!
+      else { f.vx = f.facing * 255; f.vy = Math.max(f.vy, 240); } // Royal high backflip kick!
+    } else {
+      // Tabby: Wing Chun -> Cross -> Dragon Tail -> Somersault Rabbit-Kick -> Blazing Flying Kick!
+      if (f.comboStep === 1) f.vx = f.facing * 115;
+      else if (f.comboStep === 2) f.vx = f.facing * 145;
+      else if (f.comboStep === 3) { f.vx = f.facing * 165; f.vy = Math.max(f.vy, 110); }
+      else if (f.comboStep === 4) { f.vx = f.facing * 185; f.vy = Math.max(f.vy, 285); }
+      else { f.vx = f.facing * 290; f.vy = Math.max(f.vy, 140); }
+    }
+    f.scaleX = f.comboStep === 5 ? 1.28 : 1.16;
+    f.scaleY = f.comboStep === 5 ? 0.8 : 0.88;
+    sound.swipe(0.88 + f.comboStep * 0.14);
+  }
+
+  private updateActiveAttack(f: Fighter, foe: Fighter, dt: number): void {
+    f.stateTimer -= dt;
+    f.animPhase = Math.min(1, f.animPhase + dt * 4.5);
+
+    const dx = (foe.x - f.x) * f.facing;
+    const dz = Math.abs(foe.z - f.z);
+    const dy = Math.abs(foe.y - f.y);
+    const reachBoost = f.breed.id === 'mainecoon' ? 24 : 0;
+
+    if (f.actionKind.startsWith('combo') && !f.actionHitDone && f.animPhase > 0.28) {
+      f.actionHitDone = true;
+      this.runBespokeComboHit(f, foe, dx, dz, dy, reachBoost);
+    } else if (f.actionKind === 'skill1') {
+      this.runSkill1Logic(f, foe, dx, dz, dt);
+    } else if (f.actionKind === 'skill2') {
+      this.runSkill2Logic(f, foe, dx, dz, dt);
+    } else if (f.actionKind === 'skill3') {
+      this.runSkill3Logic(f, foe, dx, dz, dt);
+    } else if (f.actionKind === 'ultimate') {
+      this.runUltimateLogic(f, foe, dt);
+    }
+
+    if (f.stateTimer <= 0) {
+      f.actionKind = '';
+      if (f.stamina <= 0) {
+        f.state = 'panting';
+        f.stateTimer = 1.3;
+        this.spawnFloat(f.x, f.z - 80, '喘气中...瘫成猫饼', '#94A3B8', 15);
+      } else {
+        f.state = 'idle';
+      }
+    }
+  }
+
+  private rewardFiveAHit(f: Fighter): void {
+    // Reward completing a full 5A string during skill downtime: -1.2s CD on all 3 skills + 0.25 bean!
+    f.cdSkill1 = Math.max(0, f.cdSkill1 - 1.2);
+    f.cdSkill2 = Math.max(0, f.cdSkill2 - 1.2);
+    f.cdSkill3 = Math.max(0, f.cdSkill3 - 1.2);
+    f.chakra = Math.min(MAX_CHAKRA, f.chakra + 0.25);
+  }
+
+  private runBespokeComboHit(
+    f: Fighter,
+    foe: Fighter,
+    dx: number,
+    dz: number,
+    dy: number,
+    reachBoost: number,
+  ): void {
+    const bid = f.breed.id;
+    const step = f.comboStep;
+
+    // Ranged PA 4A specials (Ragdoll mini-hairball & Calico mini-coin — fire even at medium range!)
+    if (bid === 'ragdoll' && step === 4) {
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.id,
+        kind: 'mini_hairball',
+        x: f.x + f.facing * 36,
+        y: f.y + 26,
+        z: f.z,
+        vx: f.facing * 540,
+        vy: 0,
+        vz: 0,
+        radius: 21,
+        damage: 62,
+        stun: 0.5,
+        knockX: f.facing * 130,
+        launchY: 260,
+        life: 0.52,
+        color: '#E0F2FE',
+        rot: 0,
+      });
+      sound.uiClick(740);
+      return;
+    }
+    if (bid === 'calico' && step === 4) {
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.id,
+        kind: 'mini_coin',
+        x: f.x + f.facing * 36,
+        y: f.y + 28,
+        z: f.z,
+        vx: f.facing * 560,
+        vy: 0,
+        vz: 0,
+        radius: 19,
+        damage: 56,
+        stun: 0.48,
+        knockX: f.facing * 120,
+        launchY: 250,
+        life: 0.48,
+        color: '#FACC15',
+        rot: 0,
+      });
+      sound.uiClick(880);
+      return;
+    }
+
+    // Per-cat bespoke hitboxes!
+    const isSpinAoe =
+      (step === 3 && (bid === 'tabby' || bid === 'cow' || bid === 'ragdoll' || bid === 'orange')) ||
+      (step === 5 && (bid === 'orange' || bid === 'ragdoll'));
+    const range =
+      (bid === 'sphynx' && step === 4
+        ? 148
+        : isSpinAoe
+          ? 122
+          : step === 5
+            ? 114
+            : 98) + reachBoost;
+    const hitZ = isSpinAoe ? 66 : 52;
+    const hitY = step >= 4 ? 115 : 85;
+    const minDx = isSpinAoe ? -82 : -26;
+
+    if (!(dx > minDx && dx < range && dz < hitZ && dy < hitY)) return;
+
+    // 1A / 2A / 3A / 4A / 5A bespoke flavors & buffed PA impact!
+    if (step === 1) {
+      this.spawnSlashArc(f.x + f.facing * 50, f.z - f.y - 32, f.facing, '#FFFFFF');
+      this.applyHit(f, foe, {
+        damage: bid === 'mainecoon' ? 37 : 34,
+        knockX: f.facing * 95,
+        launchY: 50,
+        stun: 0.34,
+        heavy: false,
+      });
+    } else if (step === 2) {
+      const col = bid === 'ragdoll' ? '#F472B6' : bid === 'cow' ? '#38BDF8' : bid === 'mainecoon' ? '#EF4444' : '#FFFFFF';
+      this.spawnSlashArc(f.x + f.facing * 52, f.z - f.y - 38, f.facing, col);
+      this.spawnSlashArc(f.x + f.facing * 52, f.z - f.y - 24, f.facing, '#FFFFFF');
+      this.applyHit(f, foe, {
+        damage: bid === 'ragdoll' ? 43 : 39,
+        knockX: f.facing * (bid === 'orange' ? 160 : 115),
+        launchY: bid === 'orange' ? 120 : 75,
+        stun: 0.38,
+        heavy: false,
+        tag: bid === 'orange' ? '肚腩顶撞!' : bid === 'sphynx' ? '液态扫腿!' : undefined,
+      });
+    } else if (step === 3) {
+      const ringCol =
+        bid === 'orange'
+          ? '#F59E0B'
+          : bid === 'cow'
+            ? '#38BDF8'
+            : bid === 'mainecoon'
+              ? '#DC2626'
+              : bid === 'ragdoll'
+                ? '#EC4899'
+                : bid === 'sphynx'
+                  ? '#F43F5E'
+                  : '#FACC15';
+      this.spawnRing(f.x + f.facing * 24, f.z - f.y - 20, ringCol, 112);
+      const tags: Record<string, string> = {
+        orange: '坐地泰山震!',
+        cow: '疯转陀螺!',
+        mainecoon: '巨尾砸地!',
+        ragdoll: '仙女转圈!',
+        tabby: '旋风扫尾!',
+        sphynx: '蛇形滑铲!',
+        calico: '招财狂拍!',
+      };
+      this.applyHit(f, foe, {
+        damage: 46,
+        knockX: f.facing * 90,
+        launchY: 165,
+        stun: 0.44,
+        heavy: false,
+        tag: tags[bid],
+      });
+    } else if (step === 4) {
+      this.spawnRing(foe.x, foe.z - foe.y - 26, '#F59E0B', 82);
+      const tags: Record<string, string> = {
+        orange: '橘球滚翻!',
+        cow: '瞬步反划!',
+        mainecoon: '雄狮冲肩!',
+        tabby: '兔子蹬鹰!',
+        sphynx: '金眼闪击!',
+      };
+      this.applyHit(f, foe, {
+        damage: bid === 'sphynx' ? 56 : 51,
+        knockX: f.facing * (bid === 'mainecoon' ? 155 : 120),
+        launchY: bid === 'sphynx' ? 220 : 355,
+        stun: bid === 'sphynx' ? 0.65 : 0.54,
+        heavy: false,
+        tag: tags[bid],
+      });
+    } else {
+      // 5A Bespoke Finisher per Cat + PA Skill-CD Refund Reward!
+      this.rewardFiveAHit(f);
+      const finColor: Record<string, string> = {
+        orange: '#F59E0B',
+        cow: '#6366F1',
+        mainecoon: '#DC2626',
+        ragdoll: '#EC4899',
+        tabby: '#F97316',
+        sphynx: '#FACC15',
+        calico: '#FACC15',
+      };
+      const finTag: Record<string, string> = {
+        orange: '🍊 十斤铁头大坐! (CD-1.2s)',
+        cow: '⚡ 三点拆家下劈! (CD-1.2s)',
+        mainecoon: '🦁 百兽裂地三爪! (CD-1.2s)',
+        ragdoll: '🎀 静电雷鸣推掌! (CD-1.2s)',
+        tabby: '🔥 功夫烈焰飞踹! (CD-1.2s)',
+        sphynx: '👁 法老金刃抽脸! (CD-1.2s)',
+        calico: '🪙 翻脸爆金币踢! (+0.3豆 CD-1.2s)',
+      };
+      if (bid === 'calico') {
+        f.chakra = Math.min(MAX_CHAKRA, f.chakra + 0.3);
+      }
+      this.spawnRing(foe.x, foe.z - foe.y - 24, finColor[bid] ?? '#F97316', 132);
+      this.spawnSlashArc(f.x + f.facing * 56, f.z - f.y - 34, f.facing, finColor[bid] ?? '#F97316');
+      this.applyHit(f, foe, {
+        damage: bid === 'ragdoll' ? 86 : bid === 'mainecoon' ? 82 : bid === 'tabby' ? 80 : bid === 'orange' ? 74 : 78,
+        knockX: f.facing * (bid === 'ragdoll' ? 400 : 340),
+        launchY: 430,
+        stun: 0.6,
+        heavy: true,
+        tag: finTag[bid],
+      });
+    }
+  }
+
+  private runSkill1Logic(f: Fighter, foe: Fighter, dx: number, dz: number, dt: number): void {
+    const id = f.breed.id;
+    if (id === 'orange') {
+      // Belly-flop shockwave on landing or mid-late timer
+      if (!f.actionHitDone && (f.y <= 5 || f.stateTimer < 0.14)) {
+        f.actionHitDone = true;
+        this.spawnRing(f.x, f.z - 12, '#F59E0B', 135);
+        this.addTrauma(0.55);
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.4) < 145) {
+          this.applyHit(f, foe, {
+            damage: 86,
+            knockX: (foe.x >= f.x ? 1 : -1) * 240,
+            launchY: 460,
+            stun: 0.65,
+            heavy: true,
+            isSkill: true,
+            tag: '十斤泰山压顶!',
+          });
+        }
+      }
+    } else if (id === 'cow') {
+      // Tuned Cow Cat Skill 1
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0) {
+        f.actionTickTimer = 0.125;
+        this.spawnSlashArc(f.x + f.facing * 45, f.z - 32, f.facing, '#38BDF8');
+        if (Math.abs(foe.x - f.x) < 114 && dz < 54) {
+          this.applyHit(f, foe, {
+            damage: 40,
+            knockX: f.facing * 120,
+            launchY: 155,
+            stun: 0.34,
+            heavy: false,
+            isSkill: true,
+          });
+        }
+      }
+    } else if (id === 'mainecoon') {
+      // Huge lion hiss shockwave
+      if (!f.actionHitDone && f.animPhase > 0.35) {
+        f.actionHitDone = true;
+        this.spawnRing(f.x + f.facing * 75, f.z - 32, '#DC2626', 120);
+        if (dx > -10 && dx < 185 && dz < 75) {
+          this.applyHit(f, foe, {
+            damage: 80,
+            knockX: f.facing * 380,
+            launchY: 320,
+            stun: 0.65,
+            heavy: true,
+            isSkill: true,
+            tag: '哈——!!',
+          });
+        }
+      }
+    } else if (id === 'ragdoll') {
+      // Hairball projectile!
+      if (!f.actionHitDone && f.animPhase > 0.3) {
+        f.actionHitDone = true;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'hairball',
+          x: f.x + f.facing * 42,
+          y: f.y + 28,
+          z: f.z,
+          vx: f.facing * 600,
+          vy: 0,
+          vz: 0,
+          radius: 28,
+          damage: 109,
+          stun: 0.58,
+          knockX: f.facing * 200,
+          launchY: 180,
+          life: 1.5,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#E0F2FE',
+          rot: 0,
+        });
+      }
+    } else if (id === 'tabby') {
+      // 5-hit flurry!
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0) {
+        f.actionTickTimer = 0.085;
+        this.spawnSlashArc(f.x + f.facing * 56, f.z - 30 + (Math.random() - 0.5) * 28, f.facing, '#10B981');
+        if (dx > -15 && dx < 118 && dz < 54) {
+          const last = f.stateTimer < 0.11;
+          this.applyHit(f, foe, {
+            damage: last ? 34 : 20,
+            knockX: f.facing * (last ? 240 : 65),
+            launchY: last ? 420 : 75,
+            stun: 0.38,
+            heavy: last,
+            isSkill: true,
+            tag: last ? '挑飞!' : undefined,
+          });
+        }
+      }
+    } else if (id === 'sphynx') {
+      // Liquid slide launcher
+      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 105 && dz < 56) {
+        f.actionHitDone = true;
+        this.applyHit(f, foe, {
+          damage: 96,
+          knockX: f.facing * 160,
+          launchY: 440,
+          stun: 0.62,
+          heavy: true,
+          isSkill: true,
+          tag: '丝滑铲飞!',
+        });
+      }
+    } else if (id === 'calico') {
+      // 招财连环掌: 3 rapid lucky-cat gold slaps + pop-up launcher!
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0) {
+        f.actionTickTimer = 0.13;
+        this.spawnSlashArc(f.x + f.facing * 54, f.z - 32 + (Math.random() - 0.5) * 20, f.facing, '#FACC15');
+        if (dx > -18 && dx < 126 && dz < 56) {
+          const last = f.stateTimer < 0.14;
+          this.applyHit(f, foe, {
+            damage: last ? 41 : 25,
+            knockX: f.facing * (last ? 230 : 80),
+            launchY: last ? 410 : 90,
+            stun: last ? 0.54 : 0.34,
+            heavy: last,
+            isSkill: true,
+            tag: last ? '🪙 招财猫掌!' : undefined,
+          });
+        }
+      }
+    }
+  }
+
+  private runSkill2Logic(f: Fighter, foe: Fighter, dx: number, dz: number, dt: number): void {
+    const id = f.breed.id;
+    if (id === 'orange') {
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0) {
+        f.actionTickTimer = 0.16;
+        if (Math.abs(foe.x - f.x) < 86 && dz < 56) {
+          this.applyHit(f, foe, {
+            damage: 28,
+            knockX: f.facing * 260,
+            launchY: 200,
+            stun: 0.4,
+            heavy: true,
+            isSkill: true,
+          });
+        }
+      }
+    } else if (id === 'cow') {
+      // 3 wind claws
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0 && f.stateTimer > 0.12) {
+        f.actionTickTimer = 0.14;
+        const grp = Math.floor(this.time * 2) * 10 + f.id;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'wind_claw',
+          x: f.x + f.facing * 38,
+          y: 26,
+          z: f.z + (Math.random() - 0.5) * 30,
+          vx: f.facing * 630,
+          vy: 0,
+          vz: 0,
+          radius: 22,
+          damage: 39,
+          stun: 0.34,
+          knockX: f.facing * 125,
+          launchY: 95,
+          life: 0.9,
+          grantsBean: true,
+          castGroupId: grp,
+          color: '#38BDF8',
+          rot: 0,
+        });
+      }
+    } else if (id === 'mainecoon') {
+      if (!f.actionHitDone && f.animPhase > 0.45) {
+        f.actionHitDone = true;
+        this.spawnRing(f.x + f.facing * 85, f.z - 8, '#EF4444', 145);
+        this.addTrauma(0.6);
+        if (dx > -15 && dx < 180 && dz < 75) {
+          this.applyHit(f, foe, {
+            damage: 94,
+            knockX: f.facing * 200,
+            launchY: 500,
+            stun: 0.7,
+            heavy: true,
+            isSkill: true,
+            tag: '裂地重爪!',
+          });
+        }
+      }
+    } else if (id === 'ragdoll') {
+      if (!f.actionHitDone && f.animPhase > 0.25) {
+        f.actionHitDone = true;
+        this.spawnRing(f.x, f.z - 25, '#EC4899', 160);
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.4) < 165) {
+          this.applyHit(f, foe, {
+            damage: 113,
+            knockX: (foe.x >= f.x ? 1 : -1) * 390,
+            launchY: 300,
+            stun: 0.65,
+            heavy: true,
+            isSkill: true,
+            tag: '仙女炸毛!',
+          });
+        }
+      }
+    } else if (id === 'tabby') {
+      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 95 && dz < 56) {
+        f.actionHitDone = true;
+        this.applyHit(f, foe, {
+          damage: 82,
+          knockX: f.facing * 260,
+          launchY: 420,
+          stun: 0.6,
+          heavy: true,
+          isSkill: true,
+          tag: '登龙飞踹!',
+        });
+      }
+    } else if (id === 'sphynx') {
+      if (!f.actionHitDone && f.animPhase > 0.35) {
+        f.actionHitDone = true;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'pharaoh_beam',
+          x: f.x + f.facing * 45,
+          y: 34,
+          z: f.z,
+          vx: f.facing * 820,
+          vy: 0,
+          vz: 0,
+          radius: 30,
+          damage: 92,
+          stun: 1.15,
+          knockX: f.facing * 80,
+          launchY: 0,
+          life: 0.85,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#FACC15',
+          rot: 0,
+        });
+      }
+    } else if (id === 'calico') {
+      // 橘黑双色突: Orange lunge strike + Black agile flip-kick launcher!
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0) {
+        f.actionTickTimer = 0.22;
+        const isSecond = f.stateTimer < 0.26;
+        this.spawnRing(f.x + f.facing * 35, f.z - 20, isSecond ? '#1E293B' : '#EA580C', 96);
+        if (Math.abs(foe.x - f.x) < 116 && dz < 58) {
+          this.applyHit(f, foe, {
+            damage: isSecond ? 50 : 42,
+            knockX: f.facing * (isSecond ? 240 : 120),
+            launchY: isSecond ? 450 : 140,
+            stun: isSecond ? 0.6 : 0.42,
+            heavy: isSecond,
+            isSkill: true,
+            tag: isSecond ? '⚫ 黑魂空翻踢!' : '🟠 橘魂突袭!',
+          });
+        }
+      }
+    }
+  }
+
+  private runSkill3Logic(f: Fighter, foe: Fighter, dx: number, dz: number, _dt: number): void {
+    const id = f.breed.id;
+    if (id === 'orange') {
+      // 饭盆震荡波: clang bowl -> stun & pull foe in + restore 20 stamina!
+      if (!f.actionHitDone && f.animPhase > 0.35) {
+        f.actionHitDone = true;
+        f.stamina = Math.min(f.maxStamina, f.stamina + 20);
+        sound.gong();
+        this.spawnRing(f.x + f.facing * 85, f.z - 20, '#F59E0B', 165);
+        this.vfxList.push({
+          kind: 'cat_bowl',
+          x: f.x + f.facing * 85,
+          y: f.z - 12,
+          facing: f.facing,
+          color: '#CBD5E1',
+          life: 0.48,
+          maxLife: 0.48,
+        });
+        this.addTrauma(0.5);
+        if (dx > -30 && dx < 225 && dz < 75) {
+          this.applyHit(f, foe, {
+            damage: 80,
+            knockX: -f.facing * 180, // pulls opponent closer!
+            launchY: 220,
+            stun: 0.85,
+            heavy: true,
+            isSkill: true,
+            tag: '哐当! 饭盆震晕!',
+          });
+        }
+      }
+    } else if (id === 'cow') {
+      // 墙角蹬壁闪: already blinked behind opponent -> diagonal launcher slash!
+      if (!f.actionHitDone && f.animPhase > 0.32) {
+        f.actionHitDone = true;
+        this.spawnSlashArc(f.x + f.facing * 44, f.z - 34, f.facing, '#6366F1');
+        if (Math.abs(foe.x - f.x) < 126 && dz < 64) {
+          this.applyHit(f, foe, {
+            damage: 111,
+            knockX: f.facing * 180,
+            launchY: 390,
+            stun: 0.58,
+            heavy: true,
+            isSkill: true,
+            tag: '瞬身绕背!',
+          });
+        }
+      }
+    } else if (id === 'mainecoon') {
+      // 猫王抱摔: high-impact slam launcher!
+      if (!f.actionHitDone && Math.abs(foe.x - f.x) < 95 && dz < 58) {
+        f.actionHitDone = true;
+        this.spawnRing(foe.x, foe.z - 8, '#991B1B', 140);
+        this.addTrauma(0.65);
+        this.applyHit(f, foe, {
+          damage: 99,
+          knockX: f.facing * 240,
+          launchY: 500,
+          stun: 0.72,
+          heavy: true,
+          isSkill: true,
+          tag: '猫王抱摔!!',
+        });
+      }
+    } else if (id === 'ragdoll') {
+      // 雷云毛球阵: spawns a delayed thundercloud right over foe (AMAZING for 奥义蹭豆!)
+      if (!f.actionHitDone && f.animPhase > 0.25) {
+        f.actionHitDone = true;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'thunder_cloud',
+          x: foe.x,
+          y: 120,
+          z: foe.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          radius: 95,
+          damage: 110,
+          stun: 0.72,
+          knockX: f.facing * 160,
+          launchY: 380,
+          life: 0.92,
+          delay: 0.46,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#A855F7',
+          rot: 0,
+        });
+        this.spawnFloat(foe.x, foe.z - 125, '⚡ 雷云锁定! (可接奥义蹭豆)', '#A855F7', 15, true);
+      }
+    } else if (id === 'tabby') {
+      // 猫步回马掌: dash forward halfway through and upper-palm launch!
+      if (!f.actionHitDone && f.animPhase > 0.45) {
+        f.actionHitDone = true;
+        f.vx = f.facing * 520;
+        this.spawnSlashArc(f.x + f.facing * 54, f.z - 32, f.facing, '#10B981');
+        if (dx > -25 && dx < 165 && dz < 62) {
+          this.applyHit(f, foe, {
+            damage: 84,
+            knockX: f.facing * 260,
+            launchY: 450,
+            stun: 0.62,
+            heavy: true,
+            isSkill: true,
+            tag: '回马猫掌!',
+          });
+        }
+      }
+    } else if (id === 'sphynx') {
+      // 热能脉冲环: big AOE knockback + instant +35 stamina!
+      if (!f.actionHitDone && f.animPhase > 0.3) {
+        f.actionHitDone = true;
+        f.stamina = Math.min(f.maxStamina, f.stamina + 35);
+        this.spawnRing(f.x, f.z - 22, '#F43F5E', 175);
+        this.addTrauma(0.45);
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.4) < 180) {
+          this.applyHit(f, foe, {
+            damage: 92,
+            knockX: (foe.x >= f.x ? 1 : -1) * 340,
+            launchY: 320,
+            stun: 0.64,
+            heavy: true,
+            isSkill: true,
+            tag: '热能脉冲! +35耐',
+          });
+        }
+      }
+    } else if (id === 'calico') {
+      // 大姐头飞币阵: 3 spinning gold lucky coins fanning out in Z!
+      if (!f.actionHitDone && f.animPhase > 0.28) {
+        f.actionHitDone = true;
+        const grp = this.nextId++;
+        [-85, 0, 85].forEach((vz) => {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'lucky_coin',
+            x: f.x + f.facing * 40,
+            y: 30,
+            z: f.z,
+            vx: f.facing * 590,
+            vy: 0,
+            vz,
+            radius: 22,
+            damage: 41,
+            stun: 0.46,
+            knockX: f.facing * 150,
+            launchY: 160,
+            life: 1.25,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#FACC15',
+            rot: 0,
+          });
+        });
+        sound.uiClick(880);
+      }
+    }
+  }
+
+  private cycleCalicoSoul(f: Fighter): void {
+    f.calicoSoul = ((f.calicoSoul + 1) % 3) as 0 | 1 | 2;
+    if (f.calicoSoul === 0) {
+      this.spawnFloat(f.x, f.z - 110, '🟠 三色变阵 · 橘魂(攻+12%)', '#F97316', 15, true);
+    } else if (f.calicoSoul === 1) {
+      this.spawnFloat(f.x, f.z - 110, '⚫ 三色变阵 · 黑魂(速+17%)', '#334155', 15, true);
+    } else {
+      f.shieldTimer = Math.max(f.shieldTimer, 2.1);
+      this.spawnFloat(f.x, f.z - 110, '⚪ 三色变阵 · 白魂(2.1s护盾)', '#EAB308', 15, true);
+    }
+  }
+
+  private runUltimateLogic(f: Fighter, foe: Fighter, dt: number): void {
+    f.actionTickTimer -= dt;
+    if (f.actionTickTimer <= 0) {
+      f.actionTickTimer = 0.14;
+      const dist = Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.3);
+      const isFinal = f.stateTimer < 0.18;
+
+      // Bespoke signature anime VFX per cat breed!
+      const bid = f.breed.id;
+      if (bid === 'orange') {
+        if (isFinal || f.stateTimer > 0.78) {
+          this.vfxList.push({
+            kind: 'giant_loaf',
+            x: foe.x,
+            y: foe.z - 10,
+            facing: f.facing,
+            color: '#F59E0B',
+            life: 0.52,
+            maxLife: 0.52,
+          });
+        }
+      } else if (bid === 'cow') {
+        this.vfxList.push({
+          kind: 'zoomies_slashes',
+          x: foe.x + (Math.random() - 0.5) * 120,
+          y: foe.z - 40 + (Math.random() - 0.5) * 70,
+          facing: f.facing,
+          color: Math.random() < 0.5 ? '#6366F1' : '#38BDF8',
+          life: 0.28,
+          maxLife: 0.28,
+          angle: (Math.random() - 0.5) * 2.4,
+        });
+      } else if (bid === 'mainecoon') {
+        this.vfxList.push({
+          kind: 'lion_claws',
+          x: foe.x,
+          y: foe.z - 35,
+          facing: f.facing,
+          color: '#DC2626',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+      } else if (bid === 'ragdoll') {
+        this.vfxList.push({
+          kind: 'lightning_bolt',
+          x: foe.x + (Math.random() - 0.5) * 90,
+          y: foe.z - 12,
+          facing: 1,
+          color: '#A855F7',
+          life: 0.3,
+          maxLife: 0.3,
+        });
+      } else if (bid === 'tabby') {
+        this.vfxList.push({
+          kind: 'paw_stamp',
+          x: foe.x + (Math.random() - 0.5) * 110,
+          y: foe.z - 40 + (Math.random() - 0.5) * 75,
+          facing: f.facing,
+          color: '#10B981',
+          life: 0.32,
+          maxLife: 0.32,
+          angle: (Math.random() - 0.5) * 1.2,
+        });
+      } else if (bid === 'sphynx') {
+        if (isFinal || f.stateTimer > 0.72) {
+          this.vfxList.push({
+            kind: 'pharaoh_pyramid',
+            x: foe.x,
+            y: foe.z + 6,
+            facing: 1,
+            color: '#FACC15',
+            life: 0.55,
+            maxLife: 0.55,
+          });
+        }
+      } else if (bid === 'calico') {
+        this.vfxList.push({
+          kind: 'lucky_coins',
+          x: foe.x + (Math.random() - 0.5) * 130,
+          y: foe.z - 20,
+          facing: f.facing,
+          color: '#FACC15',
+          life: 0.44,
+          maxLife: 0.44,
+        });
+      }
+
+      this.spawnRing(foe.x, foe.z - 25, f.breed.ultimate.accent, isFinal ? 190 : 105);
+      if (dist < 380) {
+        this.applyHit(f, foe, {
+          damage: isFinal ? 120 : 48,
+          knockX: f.facing * (isFinal ? 460 : 40),
+          launchY: isFinal ? 540 : 190,
+          stun: isFinal ? 0.85 : 0.4,
+          heavy: isFinal,
+          isUlt: true,
+          tag: isFinal ? '奥义终结!!' : undefined,
+        });
+      }
+    }
+  }
+
+  private spawnCupProjectile(f: Fighter): void {
+    this.projectiles.push({
+      id: this.nextId++,
+      owner: f.id,
+      kind: 'cup',
+      x: f.x + f.facing * 35,
+      y: 24,
+      z: f.z,
+      vx: f.facing * 430,
+      vy: 240,
+      vz: 0,
+      radius: 18,
+      damage: 36,
+      stun: 0.42,
+      knockX: f.facing * 160,
+      launchY: 120,
+      life: 1.4,
+      color: '#FFFFFF',
+      rot: 0,
+    });
+    this.spawnFloat(f.x, f.z - 110, 'Gravity.push(cup)!', '#14B8A6', 14, true);
+  }
+
+  private spawnSummon(f: Fighter, foe: Fighter): void {
+    const kind = f.summon.id;
+    sound.substitute();
+    if (kind === 'dog_bite') sound.dogBark();
+    else if (kind === 'dayun_truck') sound.truckHorn();
+    else sound.glitch();
+
+    this.spawnRing(f.x + f.facing * 45, f.z, '#1D1815', 90);
+    this.spawnFloat(
+      f.x,
+      f.z - 105,
+      kind === 'dayun_truck' ? '🚛 叭叭!! 极速大运全X轴撞击!!' : `通灵之术 · ${f.summon.name}!!`,
+      f.summon.accent,
+      20,
+      true,
+    );
+
+    const startX =
+      kind === 'dayun_truck'
+        ? f.facing > 0
+          ? -180
+          : STAGE_W + 180
+        : kind === 'box_drop'
+          ? foe.x
+          : kind === 'laser_dot'
+            ? foe.x + (foe.x > STAGE_W / 2 ? -120 : 120)
+            : f.x - f.facing * 40;
+
+    this.summons.push({
+      id: this.nextId++,
+      owner: f.id,
+      kind,
+      x: startX,
+      y: kind === 'box_drop' ? 360 : 0,
+      z: kind === 'dayun_truck' || kind === 'box_drop' || kind === 'laser_dot' ? foe.z : f.z,
+      vx: f.facing * (kind === 'dayun_truck' ? 1560 : kind === 'dog_bite' ? 680 : kind === 'roomba' ? 540 : 0),
+      facing: f.facing,
+      life: kind === 'dayun_truck' ? 2.1 : kind === 'dog_bite' ? 4.8 : kind === 'roomba' ? 3.2 : kind === 'laser_dot' ? 3.4 : 1.5,
+      maxLife: kind === 'dayun_truck' ? 2.1 : 4.8,
+      state: kind === 'dayun_truck' ? 'seal' : 'active',
+      timer: 0,
+      biteTick: 0,
+      hitTargets: new Set(),
+    });
+    // Roomba also boosts owner rushdown speed for 3s to capitalize on wall-push tempo!
+    if (kind === 'roomba') {
+      f.liquidTimer = Math.max(f.liquidTimer, 2.6);
+      this.spawnFloat(f.x, f.z - 125, '⚡ 扫地机开路! 跟进加速!', '#0284C7', 15, true);
+    }
+  }
+
+  private applyHit(
+    attacker: Fighter,
+    defender: Fighter,
+    opts: {
+      damage: number;
+      knockX: number;
+      launchY: number;
+      stun: number;
+      heavy: boolean;
+      isSkill?: boolean;
+      isRangedSkill?: boolean;
+      castGroupId?: number;
+      isUlt?: boolean;
+      tag?: string;
+    },
+  ): void {
+    if (defender.invulnTimer > 0 || defender.inBoxTimer > 0) return;
+
+    // Interrupting chewing bubblegum pops the bubble right onto their face!!
+    if (defender.state === 'chewing') {
+      defender.gumProgress = 0;
+      defender.gumSplatTimer = 1.8;
+      this.statsOf(defender.id).gumSplats += 1;
+      attacker.chakra = Math.min(MAX_CHAKRA, attacker.chakra + 0.5);
+      sound.gumPop(true);
+      this.spawnRing(defender.x + defender.facing * 20, defender.z - 42, '#F472B6', 80);
+      this.spawnFloat(defender.x, defender.z - 114, '啪!! 口香糖炸糊脸了!!', '#EC4899', 19, true);
+    }
+
+    // Cow cat quirky code (balanced: 18% chance, 11s ICD)
+    if (
+      defender.breed.id === 'cow' &&
+      !opts.isUlt &&
+      defender.cowPanicCd <= 0 &&
+      defender.state !== 'bitten' &&
+      Math.random() < 0.18
+    ) {
+      defender.cowPanicCd = 11.0;
+      defender.invulnTimer = 0.42;
+      defender.vx = -attacker.facing * 360;
+      defender.vz = (defender.z > (FLOOR_Z_MIN + FLOOR_Z_MAX) / 2 ? -1 : 1) * 240;
+      defender.vy = 200;
+      sound.glitch();
+      this.spawnSmoke(defender.x, defender.z - 25, 6);
+      this.spawnFloat(defender.x, defender.z - 92, '3AM_ZOOMIES! 抽风闪避!', '#6366F1', 17, true);
+      return;
+    }
+
+    // Stat scaling + Arena Buffs/Debuffs + Dedicated Cat Passives!
+    let atkMult = 0.78 + attacker.breed.stats.atk / 145;
+    if (this.arena.id === 'kitchen_counter') atkMult *= 1.15;
+    if (attacker.atkBuffTimer > 0) atkMult *= 1.25;
+    // Maine Coon Passive 【百兽威压】: +12% dmg vs target >65% HP!
+    if (attacker.breed.id === 'mainecoon' && defender.hp > defender.maxHp * 0.65) {
+      atkMult *= 1.12;
+    }
+    // Tabby Passive 【田园武魂】: +16% ATK for 3.5s after Substitution!
+    if (attacker.tabbySubBuffTimer > 0) {
+      atkMult *= 1.16;
+    }
+    // Sphynx Passive 【量子恒温】: +8% ATK when close (<185px)!
+    if (
+      attacker.breed.id === 'sphynx' &&
+      Math.hypot(attacker.x - defender.x, (attacker.z - defender.z) * 1.4) < 185
+    ) {
+      atkMult *= 1.08;
+    }
+    // Calico Passive 【三色基因轮转】: Orange Soul -> +12% ATK!
+    if (attacker.breed.id === 'calico' && attacker.calicoSoul === 0) {
+      atkMult *= 1.12;
+    }
+
+    let defMult = 1 - defender.breed.stats.def * 0.0016;
+    // Maine Coon heavy hits ignore box shield!
+    const shieldApplies = defender.shieldTimer > 0 && !(attacker.breed.id === 'mainecoon' && opts.heavy);
+    if (shieldApplies) defMult *= 0.7;
+    if (defender.vulnTimer > 0) defMult *= 1.25;
+
+    let dmg = Math.round(opts.damage * atkMult * defMult);
+
+    // Orange cat overclock guaranteed crit OR Winter Snow 22% Frost Crit BUFF!
+    let isCrit = false;
+    let frostCrit = false;
+    if (attacker.overclockCrit) {
+      attacker.overclockCrit = false;
+      dmg = Math.round(dmg * 1.38);
+      isCrit = true;
+    } else if (this.arena.id === 'winter_snow' && opts.heavy && Math.random() < 0.22) {
+      dmg = Math.round(dmg * 1.35);
+      isCrit = true;
+      frostCrit = true;
+    }
+
+    // Orange Cat Passive 【九层肥膘】: single hit > 140 dmg reduced by 15%!
+    if (defender.breed.id === 'orange' && dmg > 140) {
+      dmg = Math.round(dmg * 0.85);
+      this.spawnFloat(defender.x, defender.z - 118, '🛡 九层肥膘减伤 -15%', '#D97706', 14, true);
+    }
+
+    defender.hp = Math.max(0, defender.hp - dmg);
+    defender.hitFlash = 1;
+    defender.scaleX = 0.8;
+    defender.scaleY = 1.24;
+    this.statsOf(attacker.id).damageDealt += dmg;
+
+    // Ragdoll Passive 【仙女蓄电】: ranged skill hits restore +15 stamina!
+    if (attacker.breed.id === 'ragdoll' && opts.isRangedSkill) {
+      attacker.stamina = Math.min(attacker.maxStamina, attacker.stamina + 15);
+    }
+
+    // NARUTO MOBILE 蹭豆 SYSTEM:
+    // - Landing Skill 1 / 2 / 3 reliably grants +1.0 奥义豆 once per skill cast!
+    // - If a delayed skill hits during/right after Ultimate -> "🔥 奥义蹭豆成功!! +1豆"!
+    if (opts.isSkill) {
+      let grantNow = false;
+      if (opts.castGroupId !== undefined) {
+        if (!this.grantedCastGroups.has(opts.castGroupId)) {
+          this.grantedCastGroups.add(opts.castGroupId);
+          grantNow = true;
+        }
+      } else if (!attacker.skillChakraGranted) {
+        attacker.skillChakraGranted = true;
+        grantNow = true;
+      }
+
+      if (grantNow) {
+        const ckBoost = this.arena.id === 'midnight_alley' ? 1.2 : 1.0;
+        const tabbyBonus = attacker.tabbySubBuffTimer > 0 ? 0.5 : 0;
+        const gained = (1.0 + tabbyBonus) * ckBoost;
+        attacker.chakra = Math.min(MAX_CHAKRA, attacker.chakra + gained);
+        this.statsOf(attacker.id).beansFarmed += 1;
+        const isUltCengDou = attacker.recentUltTimer > 0;
+        this.spawnFloat(
+          attacker.x,
+          attacker.z - 112,
+          isUltCengDou ? '🔥 奥义蹭豆成功!! +1豆' : tabbyBonus > 0 ? '⚡ 技能蹭豆 +1.5豆!' : '⚡ 技能蹭豆 +1豆!',
+          '#FACC15',
+          isUltCengDou ? 19 : 16,
+          true,
+        );
+      }
+      defender.chakra = Math.min(MAX_CHAKRA, defender.chakra + 0.28);
+    } else if (!opts.isUlt) {
+      // Normal attacks give small chakra nibble
+      const ckBoost = this.arena.id === 'midnight_alley' ? 1.2 : 1.0;
+      attacker.chakra = Math.min(MAX_CHAKRA, attacker.chakra + 0.14 * ckBoost);
+      defender.chakra = Math.min(MAX_CHAKRA, defender.chakra + 0.18);
+    }
+    if (frostCrit) {
+      this.spawnRing(defender.x, defender.z - 28, '#38BDF8', 76);
+      this.spawnFloat(defender.x, defender.z - 122, '❄ 极寒暴击!', '#38BDF8', 17, true);
+    }
+
+    // Combo tracking
+    attacker.comboLanded += 1;
+    attacker.comboLandedTimer = 2.1;
+    if (attacker.comboLanded > this.statsOf(attacker.id).maxCombo) {
+      this.statsOf(attacker.id).maxCombo = attacker.comboLanded;
+    }
+    defender.comboTakenHits += 1;
+    defender.comboTakenDamage += dmg;
+    defender.comboTakenReset = 2.0;
+
+    // Patch: while(stun) knead() — drain stamina & heal when hitting stunned/bitten foe!
+    if (
+      attacker.patch.id === 'knead_drain' &&
+      (defender.state === 'bitten' || defender.state === 'stun')
+    ) {
+      defender.stamina = Math.max(0, defender.stamina - 12);
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + 38);
+      this.spawnFloat(attacker.x, attacker.z - 98, '疯狂踩奶! +38HP', '#14B8A6', 15, true);
+    }
+
+    // Maine Coon innate Gravity.push near arena edge (respecting active arena size)!
+    let extraKnockX = opts.knockX;
+    if (
+      attacker.breed.id === 'mainecoon' &&
+      (defender.x < this.arenaXMin + 150 || defender.x > this.arenaXMax - 150)
+    ) {
+      extraKnockX *= 1.45;
+      this.spawnFloat(defender.x, defender.z - 110, 'Gravity.push() 推下桌!', '#DC2626', 16, true);
+    }
+
+    // Calico innate code: CalicoMood.flip() — once per round when HP first drops <= 50%, snap & push back close foe!
+    if (
+      defender.breed.id === 'calico' &&
+      !defender.calicoFlipUsed &&
+      !opts.isUlt &&
+      defender.hp > 0 &&
+      defender.hp <= defender.maxHp * 0.5
+    ) {
+      defender.calicoFlipUsed = true;
+      defender.invulnTimer = Math.max(defender.invulnTimer, 0.55);
+      defender.chakra = Math.min(MAX_CHAKRA, defender.chakra + 0.4);
+      sound.hiss();
+      this.spawnRing(defender.x, defender.z - 24, '#F59E0B', 130);
+      this.spawnFloat(defender.x, defender.z - 112, 'CalicoMood.flip() 三花翻脸炸毛!! +0.4豆', '#F59E0B', 17, true);
+      if (Math.hypot(attacker.x - defender.x, (attacker.z - defender.z) * 1.4) < 160) {
+        const pushDir = attacker.x >= defender.x ? 1 : -1;
+        attacker.vx = pushDir * 360;
+        attacker.vy = 220;
+        attacker.state = 'hurt';
+        attacker.stateTimer = 0.42;
+      }
+      return;
+    }
+
+    // Patch: cucumber_jump escape when combo damage exceeds 20% HP!
+    if (
+      defender.patch.id === 'cucumber_jump' &&
+      !defender.cucumberUsed &&
+      !opts.isUlt &&
+      defender.comboTakenDamage >= defender.maxHp * 0.2 &&
+      defender.hp > 0
+    ) {
+      defender.cucumberUsed = true;
+      defender.bittenBySummonId = null;
+      defender.state = 'idle';
+      defender.invulnTimer = 0.9;
+      defender.vy = 660;
+      defender.vx = -attacker.facing * 260;
+      sound.cucumberBoing();
+      this.hazards.push({
+        id: this.nextId++,
+        kind: 'cucumber',
+        x: defender.x,
+        y: 0,
+        z: defender.z,
+        vx: 0,
+        life: 6,
+        triggered: false,
+      });
+      this.spawnFloat(defender.x, defender.z - 95, 'if(hurt) jump(999) 卧槽黄瓜!!', '#22C55E', 18, true);
+      return;
+    }
+
+    // Apply hitstun / launch unless defender has super armor
+    if (defender.superArmorTimer <= 0 && defender.state !== 'bitten') {
+      const orangeStunCut = defender.breed.id === 'orange' ? 0.78 : 1;
+      defender.vx = extraKnockX * (isCrit ? 1.35 : 1);
+      if (opts.launchY > 0 || defender.y > 0) {
+        defender.vy = Math.max(opts.launchY, 210);
+      }
+
+      // Naruto-style yellow-bar knockdown protection after 7 combo hits (immediate invuln!)
+      if (defender.comboTakenHits >= 7 && !opts.isUlt) {
+        defender.state = 'knockdown';
+        defender.stateTimer = 0.8;
+        defender.invulnTimer = 1.25;
+        defender.comboTakenHits = 0;
+        defender.comboTakenDamage = 0;
+        defender.vy = 320;
+        defender.vx = attacker.facing * 320;
+        this.spawnFloat(defender.x, defender.z - 92, '倒地保护!', '#FACC15', 16);
+      } else {
+        defender.state = 'hurt';
+        defender.stateTimer = opts.stun * orangeStunCut;
+      }
+    }
+
+    // Juice: hit-stop, screen shake, fur particles, comic words!
+    sound.hit(opts.heavy || isCrit);
+    this.hitStopTimer = Math.max(this.hitStopTimer, isCrit || opts.heavy ? 0.068 : 0.032);
+    this.addTrauma(isCrit ? 0.65 : opts.heavy ? 0.42 : 0.18);
+    this.spawnFurParticles(defender.x, defender.z - defender.y - 28, defender.loadout.appearance.primaryColor, opts.heavy ? 11 : 5);
+    this.spawnFloat(
+      defender.x + (Math.random() - 0.5) * 28,
+      defender.z - defender.y - 68,
+      isCrit ? `暴击 -${dmg}!!` : `-${dmg}`,
+      isCrit ? '#EF4444' : opts.heavy ? '#F97316' : '#FFFFFF',
+      isCrit ? 26 : opts.heavy ? 21 : 17,
+    );
+    if (opts.tag) {
+      this.spawnFloat(defender.x, defender.z - defender.y - 98, opts.tag, '#FACC15', 18, true);
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      if (p.kind === 'cup') {
+        p.vy -= 900 * dt;
+        p.y = Math.max(0, p.y + p.vy * dt);
+        if (p.y === 0) p.vy = Math.abs(p.vy) * 0.45;
+      }
+      p.rot += dt * 14;
+
+      const foe = p.owner === 1 ? this.p2 : this.p1;
+      const attacker = p.owner === 1 ? this.p1 : this.p2;
+
+      if (p.kind === 'thunder_cloud') {
+        p.delay = Math.max(0, (p.delay ?? 0) - dt);
+        if (p.delay === 0) {
+          this.spawnRing(p.x, p.z, '#A855F7', 110);
+          sound.glitch();
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.3) < p.radius + 32 && foe.invulnTimer <= 0) {
+            this.applyHit(attacker, foe, {
+              damage: p.damage,
+              knockX: p.knockX,
+              launchY: p.launchY,
+              stun: p.stun,
+              heavy: true,
+              isSkill: true,
+              isRangedSkill: true,
+              castGroupId: p.castGroupId,
+              tag: '雷云落雷!!',
+            });
+          }
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Liquid cat ducks under hairballs/beams!
+      const hitZ = foe.liquidTimer > 0 ? 22 : 42;
+      const hitR = foe.liquidTimer > 0 ? p.radius + 14 : p.radius + 32;
+      if (
+        Math.abs(p.x - foe.x) < hitR &&
+        Math.abs(p.z - foe.z) < hitZ &&
+        Math.abs(p.y - (foe.y + 26)) < 58 &&
+        foe.invulnTimer <= 0
+      ) {
+        if (p.kind === 'hairball' || p.kind === 'lucky_coin') foe.slowTimer = 1.8;
+        this.applyHit(attacker, foe, {
+          damage: p.damage,
+          knockX: p.knockX,
+          launchY: p.launchY,
+          stun: p.stun,
+          heavy: p.kind !== 'wind_claw' && p.kind !== 'mini_hairball' && p.kind !== 'mini_coin',
+          isSkill: Boolean(p.grantsBean),
+          isRangedSkill: Boolean(p.grantsBean),
+          castGroupId: p.castGroupId,
+          tag:
+            p.kind === 'pharaoh_beam'
+              ? '法老定身!'
+              : p.kind === 'hairball'
+                ? '毛球减速!'
+                : p.kind === 'mini_hairball'
+                  ? '🎀 甩尾小毛球!'
+                  : p.kind === 'lucky_coin'
+                    ? '🪙 招财金币减速!'
+                    : p.kind === 'mini_coin'
+                      ? '🪙 招财小铜钱!'
+                      : p.kind === 'cup'
+                        ? '杯子砸头!'
+                        : undefined,
+        });
+        if (p.kind === 'pharaoh_beam' && foe.state !== 'knockdown') {
+          foe.state = 'stun';
+          foe.stateTimer = 1.1;
+        }
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (p.life <= 0 || p.x < -60 || p.x > STAGE_W + 60) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateSummons(dt: number): void {
+    for (let i = this.summons.length - 1; i >= 0; i--) {
+      const s = this.summons[i];
+      const owner = s.owner === 1 ? this.p1 : this.p2;
+      const foe = s.owner === 1 ? this.p2 : this.p1;
+      s.life -= dt;
+      s.timer += dt;
+
+      if (s.kind === 'dayun_truck') {
+        if (s.state === 'seal') {
+          // Buffed tempo check: faster 0.42s full-X highway warning lane!
+          if (s.timer >= 0.42) {
+            s.state = 'active';
+            this.addTrauma(0.35);
+          }
+        } else if (s.state === 'active') {
+          s.x += s.vx * dt;
+          if (Math.random() < 0.65) {
+            this.spawnSmoke(s.x - s.facing * 120, s.z - 14, 1);
+          }
+          // Buffed Full-X-axis crushing collision!
+          if (
+            !s.hitTargets.has(foe.id) &&
+            Math.abs(foe.x - s.x) < 150 &&
+            Math.abs(foe.z - s.z) < 78 &&
+            foe.y < 160 &&
+            foe.invulnTimer <= 0
+          ) {
+            s.hitTargets.add(foe.id);
+            this.statsOf(owner.id).summonHits += 1;
+            foe.pancakeTimer = 3.2; // Squashed flat into a Cat Pancake (压成猫饼)!
+            this.addTrauma(0.88);
+            this.hitStopTimer = Math.max(this.hitStopTimer, 0.12);
+            this.spawnRing(foe.x, foe.z - 30, '#EF4444', 185);
+            this.applyHit(owner, foe, {
+              damage: 210,
+              knockX: s.facing * 620,
+              launchY: 640,
+              stun: 1.35,
+              heavy: true,
+              tag: '🚛 喜提异世界!! 直接撞成扁平猫饼!!',
+            });
+          }
+          if ((s.facing > 0 && s.x > STAGE_W + 240) || (s.facing < 0 && s.x < -240)) {
+            s.life = 0;
+          }
+        }
+      } else if (s.kind === 'dog_bite') {
+        if (s.state === 'active') {
+          // Buffed fast homing charge toward opponent!
+          const dx = foe.x - s.x;
+          const dz = foe.z - s.z;
+          const d = Math.hypot(dx, dz) || 1;
+          s.x += (dx / d) * 680 * dt;
+          s.z += (dz / d) * 420 * dt;
+          s.facing = dx >= 0 ? 1 : -1;
+
+          if (Math.abs(foe.x - s.x) < 80 && Math.abs(foe.z - s.z) < 58 && foe.y < 95 && foe.invulnTimer <= 0) {
+            // CHOMP!! Buffed 2.8s hard lockdown!
+            s.state = 'biting';
+            s.life = 2.8;
+            s.biteTick = 0;
+            this.statsOf(owner.id).summonHits += 1;
+            foe.state = 'bitten';
+            foe.bittenBySummonId = s.id;
+            foe.slowTimer = Math.max(foe.slowTimer, 3.6);
+            foe.y = 0;
+            foe.vy = 0;
+            foe.vx = 0;
+            foe.vz = 0;
+            sound.dogBark();
+            this.addTrauma(0.55);
+            this.spawnFloat(foe.x, foe.z - 98, '🐕 咬住啦!! 布鲁斯大旋风甩头!!', '#D97706', 21, true);
+          }
+        } else if (s.state === 'biting') {
+          // Bruce Tornado head-thrash! Dog spins in a cyclone whipping the cat back and forth!
+          s.x = foe.x;
+          s.z = foe.z + 4;
+          s.biteTick -= dt;
+          if (Math.random() < 0.45) {
+            this.spawnDust(foe.x + (Math.random() - 0.5) * 70, foe.z, 1);
+          }
+          if (s.biteTick <= 0) {
+            s.biteTick = 0.4;
+            const dmg = 48;
+            foe.hp = Math.max(0, foe.hp - dmg);
+            this.statsOf(owner.id).damageDealt += dmg;
+            foe.hitFlash = 0.7;
+            sound.hit(false);
+            this.addTrauma(0.2);
+            this.spawnRing(foe.x, foe.z - 24, '#F59E0B', 95);
+            this.spawnFurParticles(foe.x, foe.z - 26, foe.loadout.appearance.primaryColor, 6);
+            this.spawnFloat(foe.x, foe.z - 78, `🌪 布鲁斯甩头! -${dmg}`, '#F59E0B', 18);
+          }
+        }
+      } else if (s.kind === 'roomba') {
+        s.x += s.vx * dt;
+        s.z += (foe.z - s.z) * Math.min(1, dt * 4.2);
+        s.biteTick -= dt;
+        if (
+          s.biteTick <= 0 &&
+          Math.abs(foe.x - s.x) < 82 &&
+          Math.abs(foe.z - s.z) < 58 &&
+          foe.y < 85 &&
+          foe.invulnTimer <= 0
+        ) {
+          s.biteTick = 0.24;
+          this.statsOf(owner.id).summonHits += 1;
+          this.applyHit(owner, foe, {
+            damage: 58,
+            knockX: s.facing * 390,
+            launchY: 320,
+            stun: 0.75,
+            heavy: true,
+            tag: '🤖 扫地机壁咚强推!',
+          });
+        }
+      } else if (s.kind === 'box_drop') {
+        if (s.y > 0) {
+          s.y = Math.max(0, s.y - 960 * dt);
+          if (s.y === 0) {
+            this.spawnRing(s.x, s.z, '#A16207', 175);
+            this.addTrauma(0.6);
+            sound.hit(true);
+            if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.25) < 175) {
+              this.statsOf(owner.id).summonHits += 1;
+              foe.boxTrappedTimer = 2.4; // Cardboard parcel jammed onto opponent's head!
+              this.applyHit(owner, foe, {
+                damage: 135,
+                knockX: 0,
+                launchY: 200,
+                stun: 1.65,
+                heavy: true,
+                tag: '📦 快递套头盲盒! 晕 1.65s!',
+              });
+              if (foe.state !== 'knockdown') {
+                foe.state = 'stun';
+                foe.stateTimer = 1.65;
+              }
+            }
+            // Spawn interactive cardboard box!
+            this.hazards.push({
+              id: this.nextId++,
+              kind: 'box',
+              x: s.x,
+              y: 0,
+              z: s.z,
+              vx: 0,
+              life: 12,
+              triggered: false,
+            });
+            s.life = 0;
+          }
+        }
+      } else if (s.kind === 'laser_dot') {
+        // Buffed 3.4s red laser dot taunt + vulnerability!
+        s.x += Math.sin(s.timer * 7) * 165 * dt;
+        s.z = Math.max(this.arenaZMin + 20, Math.min(this.arenaZMax - 20, s.z + Math.cos(s.timer * 5.5) * 90 * dt));
+        if (foe.invulnTimer <= 0 && foe.state !== 'bitten' && foe.state !== 'knockdown') {
+          foe.tauntedTo = { x: s.x, z: s.z };
+          foe.stateTimer = 0.35;
+          foe.vulnTimer = Math.max(foe.vulnTimer, 1.5);
+          if (!s.hitTargets.has(foe.id)) {
+            s.hitTargets.add(foe.id);
+            this.statsOf(owner.id).summonHits += 1;
+            this.spawnFloat(foe.x, foe.z - 96, '🔴 魅惑追红点 3.4s + 易伤破防!', '#EF4444', 18, true);
+          }
+        }
+      }
+
+      if (s.life <= 0) {
+        if (s.kind === 'dog_bite' && foe.bittenBySummonId === s.id) {
+          foe.bittenBySummonId = null;
+          if (foe.state === 'bitten') {
+            // Final Bruce Tornado YEET throw at the end of the bite!
+            const yeetDir = owner.x <= foe.x ? 1 : -1;
+            foe.state = 'hurt';
+            foe.stateTimer = 0.55;
+            foe.vx = yeetDir * 520;
+            foe.vy = 420;
+            sound.hit(true);
+            this.addTrauma(0.45);
+            this.spawnFloat(foe.x, foe.z - 96, '🌪 布鲁斯大旋风终结甩飞!!', '#D97706', 19, true);
+          }
+        }
+        if (s.kind !== 'dayun_truck') this.spawnSmoke(s.x, s.z - 20, 7);
+        this.summons.splice(i, 1);
+      }
+    }
+  }
+
+  private updateHazards(dt: number): void {
+    this.hazardTimer -= dt;
+    if (this.hazardTimer <= 0) {
+      const randArenaX = () =>
+        this.arenaXMin + 70 + Math.random() * Math.max(100, this.arenaXMax - this.arenaXMin - 140);
+      const randArenaZ = () =>
+        this.arenaZMin + 24 + Math.random() * Math.max(40, this.arenaZMax - this.arenaZMin - 48);
+      if (this.arena.id === 'living_room') {
+        this.hazardTimer = 9.5;
+        const x = randArenaX();
+        const z = randArenaZ();
+        if (Math.random() < 0.55) {
+          this.hazards.push({ id: this.nextId++, kind: 'box', x, y: 260, z, vx: 0, life: 11, triggered: false });
+          this.spawnFloat(x, z - 60, '📦 快递箱掉落! 回血+护盾BUFF', '#16A34A', 15, true);
+        } else {
+          this.hazards.push({ id: this.nextId++, kind: 'puddle', x, y: 0, z, vx: 0, life: 10, triggered: false });
+          this.spawnFloat(x, z - 50, '💧 水杯打翻! 踩中湿身打滑DEBUFF', '#0284C7', 15, true);
+        }
+      } else if (this.arena.id === 'kitchen_counter') {
+        this.hazardTimer = 8.5;
+        if (Math.random() < 0.48) {
+          const x = randArenaX();
+          const z = randArenaZ();
+          this.hazards.push({ id: this.nextId++, kind: 'fish', x, y: 220, z, vx: 0, life: 9, triggered: false });
+          this.spawnFloat(x, z - 65, '🐟 掉落小鱼干! 抢到攻+25% BUFF', '#F59E0B', 16, true);
+        } else {
+          const fromLeft = Math.random() < 0.5;
+          const z = randArenaZ();
+          this.hazards.push({
+            id: this.nextId++,
+            kind: 'cucumber',
+            x: fromLeft ? this.arenaXMin - 20 : this.arenaXMax + 20,
+            y: 0,
+            z,
+            vx: fromLeft ? 190 : -190,
+            life: 7.5,
+            triggered: false,
+          });
+          this.spawnFloat(STAGE_W / 2, 160, '🥒 黄瓜滚入! 撞到惊魂破防 DEBUFF!', '#22C55E', 18, true);
+        }
+      } else if (this.arena.id === 'midnight_alley') {
+        this.hazardTimer = 11.5;
+        const fromLeft = Math.random() < 0.5;
+        const z = randArenaZ();
+        this.hazards.push({
+          id: this.nextId++,
+          kind: 'wild_roomba',
+          x: fromLeft ? this.arenaXMin - 30 : this.arenaXMax + 30,
+          y: 0,
+          z,
+          vx: fromLeft ? 370 : -370,
+          life: 4.5,
+          triggered: false,
+        });
+        this.spawnFloat(STAGE_W / 2, 160, '⚠ 野生扫地机器人横穿天台!', '#38BDF8', 18, true);
+      } else if (this.arena.id === 'winter_snow') {
+        this.hazardTimer = 10.0;
+        const fromLeft = Math.random() < 0.5;
+        const z = randArenaZ();
+        this.hazards.push({
+          id: this.nextId++,
+          kind: 'snowball',
+          x: fromLeft ? this.arenaXMin - 30 : this.arenaXMax + 30,
+          y: 0,
+          z,
+          vx: fromLeft ? 310 : -310,
+          life: 5.2,
+          triggered: false,
+        });
+        this.spawnFloat(STAGE_W / 2, 160, '❄ 巨型大雪球滚过庭院！', '#38BDF8', 18, true);
+      } else if (this.arena.id === 'coder_desk') {
+        this.hazardTimer = 9.5;
+        const x = randArenaX();
+        const z = randArenaZ();
+        const labels = ['ESC', 'F5', 'DEL', 'Ctrl+Z'];
+        this.hazards.push({
+          id: this.nextId++,
+          kind: 'keycap',
+          x,
+          y: 0,
+          z,
+          vx: 0,
+          life: 3.0,
+          triggered: false,
+          label: labels[Math.floor(Math.random() * labels.length)],
+        });
+      }
+    }
+
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.life -= dt;
+      h.x += h.vx * dt;
+      if (h.y > 0) h.y = Math.max(0, h.y - 520 * dt);
+
+      [this.p1, this.p2].forEach((f) => {
+        if (h.triggered || h.y > 10) return;
+        const hit = Math.abs(f.x - h.x) < 52 && Math.abs(f.z - h.z) < 38 && f.y < 36;
+        if (!hit) return;
+
+        if (h.kind === 'box') {
+          h.triggered = true;
+          h.life = 0;
+          const heal = Math.round(f.maxHp * 0.08);
+          f.hp = Math.min(f.maxHp, f.hp + heal);
+          f.inBoxTimer = 0.7;
+          f.invulnTimer = 0.7;
+          f.shieldTimer = 3.2; // Living room BUFF: 3s 30% damage reduction shield!
+          sound.substitute();
+          this.spawnFloat(f.x, f.z - 90, `📦 钻纸箱! +${heal}HP +3s减伤护盾`, '#10B981', 17, true);
+        } else if (h.kind === 'fish') {
+          h.triggered = true;
+          h.life = 0;
+          f.atkBuffTimer = 5.0; // Kitchen BUFF: +25% ATK!
+          f.stamina = Math.min(f.maxStamina, f.stamina + 25);
+          sound.meow(false);
+          this.spawnRing(f.x, f.z - 20, '#F59E0B', 80);
+          this.spawnFloat(f.x, f.z - 95, '🐟 偷吃小鱼干! 5s 攻击+25% BUFF', '#F59E0B', 18, true);
+        } else if (h.kind === 'puddle') {
+          if (f.wetTimer <= 0.3) {
+            f.wetTimer = 2.5;
+            sound.hiss();
+            this.spawnFloat(
+              f.x,
+              f.z - 88,
+              f.breed.id === 'sphynx' ? '💧 无毛猫沾水暴走 加速!' : '💧 踩水湿身! 打滑减速 DEBUFF',
+              '#0284C7',
+              16,
+              true,
+            );
+          }
+        } else if (h.kind === 'cucumber' && f.invulnTimer <= 0) {
+          h.triggered = true;
+          h.life = 0;
+          f.vy = 620;
+          f.vx = (f.x >= h.x ? 1 : -1) * 180;
+          f.state = 'hurt';
+          f.stateTimer = 0.55;
+          f.vulnTimer = 3.2; // Kitchen DEBUFF: +25% damage taken!
+          sound.cucumberBoing();
+          this.addTrauma(0.35);
+          this.spawnFloat(f.x, f.z - 95, '🥒 卧槽黄瓜!! 惊魂破防 DEBUFF!', '#22C55E', 19, true);
+        } else if (h.kind === 'wild_roomba' && f.invulnTimer <= 0) {
+          f.hp = Math.max(0, f.hp - 85);
+          f.vy = 420;
+          f.vx = Math.sign(h.vx) * 340;
+          f.state = 'hurt';
+          f.stateTimer = 0.55;
+          f.invulnTimer = 0.45;
+          sound.hit(true);
+          this.addTrauma(0.45);
+          this.spawnFloat(f.x, f.z - 88, '被扫地机撞飞! -85', '#38BDF8', 18, true);
+        } else if (h.kind === 'snowball' && f.invulnTimer <= 0) {
+          h.triggered = true;
+          h.life = 0;
+          f.hp = Math.max(0, f.hp - 70);
+          f.frostTimer = 2.6; // Winter DEBUFF: frostbite!
+          f.vy = 320;
+          f.vx = Math.sign(h.vx) * 290;
+          f.state = 'hurt';
+          f.stateTimer = 0.55;
+          sound.freezeDingDong();
+          this.addTrauma(0.4);
+          this.spawnFloat(f.x, f.z - 90, '❄ 大雪球糊脸! 冻爪DEBUFF -70', '#38BDF8', 18, true);
+        } else if (h.kind === 'keycap' && h.life < 1.2 && f.invulnTimer <= 0) {
+          h.triggered = true;
+          h.life = 0;
+          f.vy = 540;
+          f.state = 'hurt';
+          f.stateTimer = 0.5;
+          f.lagTimer = 2.5; // Coder Desk DEBUFF: 404 lag!
+          sound.glitch();
+          this.spawnFloat(f.x, f.z - 90, `💻 踩到[${h.label}]! 404卡顿 DEBUFF`, '#22D3EE', 18, true);
+        }
+      });
+
+      if (h.life <= 0) this.hazards.splice(i, 1);
+    }
+  }
+
+  private computeAIInput(ai: Fighter, foe: Fighter, dt: number): PlayerInput {
+    const out: PlayerInput = {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      attack: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
+      sub: false,
+      summon: false,
+      ult: false,
+      gum: false,
+      dash: false,
+    };
+
+    const diff = this.config.aiDifficulty;
+    const rate =
+      diff === 'insane' ? 1.15 : diff === 'hard' ? 0.85 : diff === 'normal' ? 0.55 : 0.25;
+
+    // Smart Z-dodge away from incoming Dayun Heavy Truck warning lane!
+    const incomingTruck = this.summons.find(
+      (s) => s.kind === 'dayun_truck' && s.owner !== ai.id && Math.abs(s.z - ai.z) < 75,
+    );
+    if (incomingTruck && (diff === 'hard' || diff === 'insane')) {
+      if (ai.z < (FLOOR_Z_MIN + FLOOR_Z_MAX) / 2) out.down = true;
+      else out.up = true;
+      if (ai.cdDash <= 0) out.dash = true;
+      return out;
+    }
+
+    // Smart Naruto Substitution (requires 1 Chakra Bean & 15s CD!)
+    if ((ai.state === 'bitten' || ai.comboTakenHits >= 4) && ai.cdSub <= 0 && ai.chakra >= SUB_CHAKRA_COST) {
+      const subRate = diff === 'insane' ? 4.5 : diff === 'hard' ? 2.2 : diff === 'normal' ? 1.0 : 0.3;
+      if (Math.random() < subRate * dt) {
+        out.sub = true;
+        return out;
+      }
+    }
+
+    ai.aiThinkTimer -= dt;
+    const dx = foe.x - ai.x;
+    const dz = foe.z - ai.z;
+    const absDx = Math.abs(dx);
+    const absDz = Math.abs(dz);
+
+    if (ai.aiThinkTimer <= 0) {
+      ai.aiThinkTimer = diff === 'insane' ? 0.14 : diff === 'hard' ? 0.22 : diff === 'normal' ? 0.34 : 0.55;
+      if (ai.stamina < 25) ai.aiIntent = 'retreat';
+      else if (absDx > 240) ai.aiIntent = 'approach';
+      else ai.aiIntent = Math.random() < (diff === 'easy' ? 0.45 : 0.74) ? 'engage' : 'circle';
+      ai.aiStrafeDir = Math.random() < 0.5 ? 1 : -1;
+    }
+
+    // Align Z-axis first so hits connect cleanly in 2.5D!
+    if (absDz > 26) {
+      if (dz > 0) out.down = true;
+      else out.up = true;
+    }
+
+    if (ai.aiIntent === 'retreat') {
+      if (dx > 0) out.left = true;
+      else out.right = true;
+    } else if (ai.aiIntent === 'approach' || (ai.aiIntent === 'engage' && absDx > 86)) {
+      if (dx > 0) out.right = true;
+      else out.left = true;
+    } else if (ai.aiIntent === 'circle') {
+      if (ai.aiStrafeDir > 0) out.down = true;
+      else out.up = true;
+    }
+
+    // Fire Ultimate if 4 chakra beans & in range!
+    if (ai.chakra >= MAX_CHAKRA && absDx < 320 && Math.random() < rate * 1.5 * dt) {
+      out.ult = true;
+      return out;
+    }
+
+    // Summon big dog / summon when ready!
+    if (ai.cdSummon <= 0 && absDx < 460 && Math.random() < rate * 0.8 * dt) {
+      out.summon = true;
+      return out;
+    }
+
+    // Cheeky bubblegum heal when low HP and spaced out!
+    if (ai.cdGum <= 0 && ai.hp < ai.maxHp * 0.55 && absDx > 280 && Math.random() < rate * 1.1 * dt) {
+      out.gum = true;
+      return out;
+    }
+
+    // 3 Skills (farm chakra beans!) & combos
+    if (absDz < 46) {
+      if (ai.cdSkill3 <= 0 && absDx < 260 && Math.random() < rate * 1.15 * dt) {
+        out.skill3 = true;
+      } else if (ai.cdSkill2 <= 0 && absDx < 250 && Math.random() < rate * 1.3 * dt) {
+        out.skill2 = true;
+      } else if (ai.cdSkill1 <= 0 && absDx < 230 && Math.random() < rate * 1.65 * dt) {
+        out.skill1 = true;
+      } else if (absDx < 110 && Math.random() < rate * 5.6 * dt) {
+        out.attack = true;
+      }
+    }
+
+    return out;
+  }
+
+  private addTrauma(amount: number): void {
+    if (!this.shakeEnabled) return;
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  private spawnDust(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -Math.random() * 60,
+        size: 7 + Math.random() * 6,
+        color: '#E7D8C5',
+        life: 0.35,
+        maxLife: 0.35,
+        kind: 'smoke',
+      });
+    }
+  }
+
+  private spawnSmoke(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 24,
+        vx: (Math.random() - 0.5) * 150,
+        vy: -30 - Math.random() * 90,
+        size: 14 + Math.random() * 14,
+        color: '#F8FAFC',
+        life: 0.45,
+        maxLife: 0.45,
+        kind: 'smoke',
+      });
+    }
+  }
+
+  private spawnFurParticles(x: number, y: number, color: string, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 320,
+        vy: -120 - Math.random() * 200,
+        size: 5 + Math.random() * 5,
+        color: i % 3 === 0 ? '#FEF08A' : color,
+        life: 0.5,
+        maxLife: 0.5,
+        kind: 'fur',
+      });
+    }
+  }
+
+  private spawnRing(x: number, y: number, color: string, size: number): void {
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size,
+      color,
+      life: 0.32,
+      maxLife: 0.32,
+      kind: 'ring',
+    });
+  }
+
+  private spawnSlashArc(x: number, y: number, facing: 1 | -1, color: string): void {
+    this.particles.push({
+      x,
+      y,
+      vx: facing * 60,
+      vy: 0,
+      size: 46,
+      color,
+      life: 0.16,
+      maxLife: 0.16,
+      kind: 'slash',
+      angle: facing > 0 ? -0.4 : Math.PI + 0.4,
+    });
+  }
+
+  private spawnFloat(x: number, y: number, text: string, color: string, size: number, badge = false): void {
+    this.floats.push({
+      x,
+      y,
+      vy: badge ? -36 : -58,
+      text,
+      color,
+      size,
+      life: badge ? 1.25 : 0.8,
+      maxLife: badge ? 1.25 : 0.8,
+      badge,
+    });
+  }
+
+  private updateParticles(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.kind === 'fur') p.vy += 650 * dt;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+  }
+
+  private updateVfx(dt: number): void {
+    for (let i = this.vfxList.length - 1; i >= 0; i--) {
+      this.vfxList[i].life -= dt;
+      if (this.vfxList[i].life <= 0) this.vfxList.splice(i, 1);
+    }
+  }
+
+  private statsOf(id: 1 | 2): MatchPlayerStats {
+    return id === 1 ? this.statsP1 : this.statsP2;
+  }
+
+  private updateFloats(dt: number): void {
+    for (let i = this.floats.length - 1; i >= 0; i--) {
+      const fl = this.floats[i];
+      fl.life -= dt;
+      fl.y += fl.vy * dt;
+      fl.vy *= 0.94;
+      if (fl.life <= 0) this.floats.splice(i, 1);
+    }
+  }
+
+  private render(): void {
+    const ctx = this.ctx;
+    ctx.save();
+
+    // Decaying trauma screen shake
+    if (this.trauma > 0 && this.shakeEnabled) {
+      const s = this.trauma * this.trauma * 15;
+      ctx.translate(
+        Math.sin(this.time * 67) * s,
+        Math.cos(this.time * 53) * s * 0.7,
+      );
+    }
+
+    drawArenaBackground(ctx, this.arena, this.time);
+
+    // Draw visual arena boundary ropes/walls when using Compact Small Arena!
+    if ((this.config.arenaSize ?? 'normal') === 'small') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(29, 24, 21, 0.34)';
+      ctx.fillRect(0, FLOOR_Z_MIN - 20, this.arenaXMin - 24, STAGE_H);
+      ctx.fillRect(this.arenaXMax + 24, FLOOR_Z_MIN - 20, STAGE_W - this.arenaXMax, STAGE_H);
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      [this.arenaXMin - 24, this.arenaXMax + 24].forEach((bx) => {
+        ctx.beginPath();
+        ctx.moveTo(bx, FLOOR_Z_MIN - 20);
+        ctx.lineTo(bx, STAGE_H);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // Collect depth-sorted drawables (2.5D Y-sorting by z!)
+    type DrawItem = { z: number; draw: () => void };
+    const queue: DrawItem[] = [];
+
+    // Hazards
+    this.hazards.forEach((h) => {
+      queue.push({
+        z: h.z,
+        draw: () => {
+          // Ground shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(h.x, h.z + 4, 24, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (h.kind === 'box') {
+            drawCardboardBox(ctx, h.x, h.z - h.y, 0.9);
+          } else if (h.kind === 'fish') {
+            // Golden crispy dried fish BUFF pickup!
+            ctx.save();
+            ctx.translate(h.x, h.z - h.y - 14 + Math.sin(this.time * 6) * 4);
+            ctx.fillStyle = '#F59E0B';
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 18, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(-16, 0);
+            ctx.lineTo(-27, -9);
+            ctx.lineTo(-27, 9);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#1D1815';
+            ctx.beginPath();
+            ctx.arc(9, -2, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (h.kind === 'puddle') {
+            // Spilled water puddle DEBUFF zone!
+            ctx.save();
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+            ctx.strokeStyle = '#0284C7';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.ellipse(h.x, h.z, 54, 22, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.65)';
+            ctx.beginPath();
+            ctx.ellipse(h.x - 16, h.z - 6, 14, 4, -0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (h.kind === 'cucumber') {
+            drawCucumber(ctx, h.x, h.z - 8, this.time * 6 * Math.sign(h.vx || 1));
+          } else if (h.kind === 'wild_roomba') {
+            drawRoomba(ctx, h.x, h.z, this.time);
+          } else if (h.kind === 'snowball') {
+            ctx.save();
+            ctx.translate(h.x, h.z - 22);
+            ctx.rotate(this.time * 7 * Math.sign(h.vx || 1));
+            ctx.fillStyle = '#F0F9FF';
+            ctx.strokeStyle = '#0369A1';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, 26, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#BAE6FD';
+            ctx.beginPath();
+            ctx.arc(-8, -6, 6, 0, Math.PI * 2);
+            ctx.arc(10, 7, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (h.kind === 'keycap') {
+            const hot = h.life < 1.2;
+            ctx.save();
+            ctx.translate(h.x, h.z - (hot ? 12 : 0));
+            ctx.fillStyle = hot ? '#EF4444' : '#F8FAFC';
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-24, -18, 48, 32, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = hot ? '#FFFFFF' : '#1D1815';
+            ctx.font = 'bold 12px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(h.label ?? 'ESC', 0, 2);
+            ctx.restore();
+          }
+        },
+      });
+    });
+
+    // Summons
+    this.summons.forEach((s) => {
+      queue.push({
+        z: s.z,
+        draw: () => {
+          if (s.kind === 'dayun_truck') {
+            if (s.state === 'seal') {
+              // Dramatic flashing full-X-axis highway danger lane warning!
+              const flash = 0.25 + Math.abs(Math.sin(this.time * 24)) * 0.28;
+              ctx.save();
+              ctx.fillStyle = `rgba(220, 38, 38, ${flash})`;
+              ctx.fillRect(0, s.z - 48, STAGE_W, 96);
+              ctx.strokeStyle = '#FEF08A';
+              ctx.lineWidth = 4;
+              ctx.setLineDash([28, 18]);
+              ctx.beginPath();
+              ctx.moveTo(0, s.z);
+              ctx.lineTo(STAGE_W, s.z);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              // Warning banner text
+              ctx.fillStyle = '#1D1815';
+              ctx.beginPath();
+              ctx.roundRect(STAGE_W / 2 - 210, s.z - 22, 420, 44, 10);
+              ctx.fill();
+              ctx.strokeStyle = '#FEF08A';
+              ctx.lineWidth = 3;
+              ctx.stroke();
+              ctx.fillStyle = '#FEF08A';
+              ctx.font = '900 22px "Noto Sans SC", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText(
+                s.facing > 0 ? '⚠ 极速大运全X轴撞击来袭 >>>' : '<<< 极速大运全X轴撞击来袭 ⚠',
+                STAGE_W / 2,
+                s.z + 8,
+              );
+              ctx.restore();
+            } else {
+              // Heavy shadow under truck
+              ctx.fillStyle = 'rgba(0,0,0,0.34)';
+              ctx.beginPath();
+              ctx.ellipse(s.x - s.facing * 20, s.z + 8, 130, 22, 0, 0, Math.PI * 2);
+              ctx.fill();
+              drawDayunTruck(ctx, s.x, s.z, s.facing, this.time);
+            }
+            return;
+          }
+
+          // Ground shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.beginPath();
+          ctx.ellipse(s.x, s.z + 4, 34, 11, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (s.kind === 'dog_bite') {
+            drawBigDog(ctx, s.x, s.z - s.y, s.facing, this.time, s.state === 'biting');
+          } else if (s.kind === 'roomba') {
+            drawRoomba(ctx, s.x, s.z, this.time);
+          } else if (s.kind === 'box_drop') {
+            drawCardboardBox(ctx, s.x, s.z - s.y, 1.15);
+          } else if (s.kind === 'laser_dot') {
+            ctx.save();
+            // Red laser pointer beam shining down from off-screen!
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(s.owner === 1 ? 80 : STAGE_W - 80, 0);
+            ctx.lineTo(s.x, s.z);
+            ctx.stroke();
+            ctx.fillStyle = '#EF4444';
+            ctx.shadowColor = '#EF4444';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(s.x, s.z, 9 + Math.sin(this.time * 28) * 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(s.x, s.z, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        },
+      });
+    });
+
+    // Fighters
+    [this.p1, this.p2].forEach((f) => {
+      queue.push({
+        z: f.z,
+        draw: () => {
+          // Ground shadow shrinks with jump altitude
+          const shadowScale = Math.max(0.45, 1 - f.y / 420);
+          ctx.fillStyle = 'rgba(20, 16, 12, 0.34)';
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.z + 4, 38 * shadowScale, 12 * shadowScale, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // P1/P2 indicator ring under feet
+          ctx.strokeStyle = f.id === 1 ? '#E84A27' : '#2255D4';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.z + 4, 42 * shadowScale, 13 * shadowScale, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          drawCat(ctx, f.loadout.appearance, f.x, f.z - f.y, this.catRenderScale, {
+            facing: f.facing,
+            time: this.time,
+            state: f.state,
+            animPhase: f.animPhase,
+            breedId: f.breed.id,
+            comboStep: f.comboStep,
+            scaleX: f.scaleX,
+            scaleY: f.scaleY,
+            liquid: f.liquidTimer > 0,
+            puffed: f.state === 'skill' || f.state === 'ultimate' || f.overclockCrit,
+            airplaneEars: f.state === 'attack' || f.state === 'skill' || f.state === 'hurt',
+            hitFlash: f.hitFlash,
+            superArmor: f.superArmorTimer > 0,
+            invuln: f.invulnTimer > 0,
+            overclock: f.overclockCrit,
+            staticCharge: f.staticCharge,
+            inBox: f.inBoxTimer > 0,
+            calicoSoul: f.breed.id === 'calico' ? f.calicoSoul : -1,
+            pancake: f.pancakeTimer > 0,
+            whirled: f.state === 'bitten' ? 1 : 0,
+            boxTrapped: f.boxTrappedTimer > 0,
+            laserHypno: Boolean(f.tauntedTo),
+            stiffDingDongJi: f.state === 'ko',
+            winterIceBlock: this.arena.id === 'winter_snow' && f.state === 'ko',
+            gumBubble: f.state === 'chewing' ? f.gumProgress : 0,
+            gumSplat: f.gumSplatTimer > 0,
+          });
+
+          // Tiny P1 / P2 floating crown tag
+          ctx.save();
+          ctx.fillStyle = f.id === 1 ? '#E84A27' : '#2255D4';
+          ctx.strokeStyle = '#1D1815';
+          ctx.lineWidth = 2.5;
+          const tagY = f.z - f.y - 98;
+          ctx.beginPath();
+          ctx.roundRect(f.x - 18, tagY - 12, 36, 18, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(f.id === 1 ? 'P1' : this.config.mode === 'ai' ? 'AI' : 'P2', f.x, tagY + 1);
+          ctx.restore();
+        },
+      });
+    });
+
+    // Projectiles
+    this.projectiles.forEach((p) => {
+      queue.push({
+        z: p.z,
+        draw: () => {
+          ctx.save();
+          ctx.translate(p.x, p.z - p.y);
+          ctx.rotate(p.rot);
+          ctx.strokeStyle = '#1D1815';
+          ctx.lineWidth = 2.5;
+          if (p.kind === 'hairball' || p.kind === 'mini_hairball') {
+            ctx.fillStyle = p.kind === 'mini_hairball' ? '#FBCFE8' : '#CBD5E1';
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Swirly fur strands
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius * 0.55, 0, Math.PI * 1.4);
+            ctx.stroke();
+          } else if (p.kind === 'wind_claw') {
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 4;
+            for (let k = -1; k <= 1; k++) {
+              ctx.beginPath();
+              ctx.arc(0, k * 8, 16, -0.8, 0.8);
+              ctx.stroke();
+            }
+          } else if (p.kind === 'pharaoh_beam') {
+            ctx.rotate(-p.rot);
+            ctx.fillStyle = '#FACC15';
+            ctx.shadowColor = '#FACC15';
+            ctx.shadowBlur = 16;
+            ctx.beginPath();
+            ctx.roundRect(-34, -9, 68, 18, 9);
+            ctx.fill();
+            ctx.stroke();
+          } else if (p.kind === 'thunder_cloud') {
+            ctx.rotate(-p.rot);
+            // Hovering purple fluffy thundercloud + ground warning target ring!
+            ctx.fillStyle = 'rgba(168, 85, 247, 0.25)';
+            ctx.strokeStyle = '#A855F7';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.8, p.radius * 0.3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#E9D5FF';
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(-18, 0, 18, 0, Math.PI * 2);
+            ctx.arc(4, -10, 22, 0, Math.PI * 2);
+            ctx.arc(24, 0, 17, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          } else if (p.kind === 'lucky_coin' || p.kind === 'mini_coin') {
+            ctx.fillStyle = '#FACC15';
+            ctx.strokeStyle = '#92400E';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius * 0.85, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Square coin center hole (招财古钱币!)
+            ctx.fillStyle = '#FEF08A';
+            ctx.fillRect(-4, -4, 8, 8);
+            ctx.strokeRect(-4, -4, 8, 8);
+          } else if (p.kind === 'cup') {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.roundRect(-11, -13, 22, 26, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#78350F';
+            ctx.fillRect(-8, -9, 16, 7);
+          }
+          ctx.restore();
+        },
+      });
+    });
+
+    queue.sort((a, b) => a.z - b.z);
+    queue.forEach((item) => item.draw());
+
+    // Particles
+    this.particles.forEach((p) => {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (p.kind === 'smoke') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.3 - alpha * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'fur') {
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#1D1815';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.size, p.size * 0.55, p.vx * 0.01, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 6 * alpha;
+        const r = p.size * (1.15 - alpha * 0.7);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'slash') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 7 * alpha;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, (p.angle ?? 0) - 0.7, (p.angle ?? 0) + 0.7);
+        ctx.stroke();
+      } else if (p.kind === 'decoy') {
+        drawCardboardBox(ctx, p.x, p.y, 0.8);
+      }
+      ctx.restore();
+    });
+
+    // Bespoke Ultimate & Skill VFX!
+    this.vfxList.forEach((v) => {
+      const progress = 1 - v.life / v.maxLife;
+      const alpha = Math.min(1, (v.life / v.maxLife) * 1.6);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (v.kind === 'afterimage' && v.appearance) {
+        ctx.globalAlpha = alpha * 0.45;
+        drawCat(ctx, v.appearance, v.x, v.y, 1.12, {
+          facing: v.facing,
+          time: this.time,
+          state: 'run',
+          animPhase: 0.5,
+        });
+      } else if (v.kind === 'giant_loaf') {
+        // Giant Golden Orange Cat-Loaf Meteor slamming from sky!
+        const dropY = v.y - Math.max(0, 1 - progress * 2.2) * 420;
+        ctx.translate(v.x, dropY);
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#1D1815';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(0, -44, 115, 76, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Big cute cat ears on the golden meteor loaf!
+        ctx.beginPath();
+        ctx.moveTo(-76, -98);
+        ctx.lineTo(-92, -148);
+        ctx.lineTo(-34, -116);
+        ctx.moveTo(76, -98);
+        ctx.lineTo(92, -148);
+        ctx.lineTo(34, -116);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF08A';
+        ctx.font = '900 32px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText('十斤大橘!', 0, -34);
+        ctx.fillText('十斤大橘!', 0, -34);
+      } else if (v.kind === 'zoomies_slashes') {
+        ctx.translate(v.x, v.y);
+        ctx.rotate(v.angle ?? 0);
+        ctx.strokeStyle = v.color;
+        ctx.lineWidth = 9 * alpha;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-130, 0);
+        ctx.lineTo(130, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3.5 * alpha;
+        ctx.stroke();
+      } else if (v.kind === 'lion_claws') {
+        ctx.translate(v.x, v.y);
+        ctx.scale(v.facing, 1);
+        for (let c = -1; c <= 1; c++) {
+          ctx.strokeStyle = '#DC2626';
+          ctx.lineWidth = 14 * alpha;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-110, -85 + c * 34);
+          ctx.quadraticCurveTo(0, -10 + c * 34, 125, 75 + c * 34);
+          ctx.stroke();
+          ctx.strokeStyle = '#FEF08A';
+          ctx.lineWidth = 4 * alpha;
+          ctx.stroke();
+        }
+      } else if (v.kind === 'lightning_bolt') {
+        ctx.strokeStyle = '#A855F7';
+        ctx.lineWidth = 12 * alpha;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(v.x, 0);
+        ctx.lineTo(v.x - 24, v.y * 0.35);
+        ctx.lineTo(v.x + 22, v.y * 0.65);
+        ctx.lineTo(v.x - 8, v.y);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 4 * alpha;
+        ctx.stroke();
+      } else if (v.kind === 'paw_stamp') {
+        ctx.translate(v.x, v.y);
+        ctx.rotate(v.angle ?? 0);
+        const s = 0.7 + progress * 0.55;
+        ctx.scale(s, s);
+        ctx.fillStyle = '#FBCFE8';
+        ctx.strokeStyle = '#1D1815';
+        ctx.lineWidth = 3.5;
+        // Main paw pad + 4 toe beans!
+        ctx.beginPath();
+        ctx.ellipse(0, 8, 22, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        [-22, -8, 8, 22].forEach((tx, idx) => {
+          ctx.beginPath();
+          ctx.arc(tx, -12 - (idx === 1 || idx === 2 ? 7 : 0), 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+      } else if (v.kind === 'pharaoh_pyramid') {
+        ctx.translate(v.x, v.y);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, -195);
+        ctx.lineTo(-125, 10);
+        ctx.lineTo(125, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Glowing Pharaoh eye inside pyramid
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, -92, 28, 15, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#1D1815';
+        ctx.beginPath();
+        ctx.ellipse(0, -92, 5, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (v.kind === 'lucky_coins') {
+        // Raining sparkling gold lucky koban coins + giant 福 stamp!
+        const dropY = v.y - Math.max(0, 1 - progress * 1.45) * 340;
+        ctx.translate(v.x, dropY);
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 24, 34, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#B45309';
+        ctx.font = '900 20px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('千万两', 0, 7);
+      } else if (v.kind === 'cat_bowl') {
+        ctx.translate(v.x, v.y);
+        ctx.fillStyle = '#CBD5E1';
+        ctx.strokeStyle = '#1D1815';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(-36, 6);
+        ctx.lineTo(-26, -18);
+        ctx.lineTo(26, -18);
+        ctx.lineTo(36, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1D1815';
+        ctx.font = '900 12px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('干饭!', 0, -2);
+      }
+      ctx.restore();
+    });
+
+    // Floating comic callouts & damage numbers
+    this.floats.forEach((fl) => {
+      const alpha = Math.min(1, (fl.life / fl.maxLife) * 1.4);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${fl.size}px "Noto Sans SC", sans-serif`;
+      ctx.textAlign = 'center';
+      if (fl.badge) {
+        const w = ctx.measureText(fl.text).width + 20;
+        ctx.fillStyle = '#1D1815';
+        ctx.beginPath();
+        ctx.roundRect(fl.x - w / 2, fl.y - fl.size - 2, w, fl.size + 12, 8);
+        ctx.fill();
+        ctx.strokeStyle = fl.color;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = fl.color;
+        ctx.fillText(fl.text, fl.x, fl.y + 2);
+      } else {
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#1D1815';
+        ctx.strokeText(fl.text, fl.x, fl.y);
+        ctx.fillStyle = fl.color;
+        ctx.fillText(fl.text, fl.x, fl.y);
+      }
+      ctx.restore();
+    });
+
+    // Dramatic Naruto Ultimate Cut-in!
+    if (this.cutIn && this.cutIn.active) {
+      drawUltimateCutIn(
+        ctx,
+        this.cutIn.name,
+        this.cutIn.ultTitle,
+        this.cutIn.appearance,
+        this.cutIn.accent,
+        this.cutIn.timer / this.cutIn.duration,
+      );
+    }
+
+    ctx.restore();
+  }
+
+  private toHUD(f: Fighter): FighterHUDState {
+    return {
+      name: f.loadout.customName,
+      breedName: f.breed.name,
+      state: f.state,
+      hp: Math.ceil(f.hp),
+      maxHp: f.maxHp,
+      trailHp: f.trailHp,
+      stamina: Math.round(f.stamina),
+      maxStamina: f.maxStamina,
+      chakra: f.chakra,
+      wins: f.wins,
+      cdSkill1: f.cdSkill1,
+      maxCdSkill1: f.breed.skill1.cooldown,
+      cdSkill2: f.cdSkill2,
+      maxCdSkill2: f.breed.skill2.cooldown,
+      cdSkill3: f.cdSkill3,
+      maxCdSkill3: f.breed.skill3.cooldown,
+      cdSummon: f.cdSummon,
+      maxCdSummon: f.summon.cooldown,
+      cdSub: f.cdSub,
+      maxCdSub: SUB_COOLDOWN,
+      cdGum: f.cdGum,
+      maxCdGum: 13.0,
+      cdDash: f.cdDash,
+      maxCdDash: 1.8,
+      comboCount: f.comboLanded,
+      statusTag: f.statusTag,
+      breed: f.breed,
+      patch: f.patch,
+      summon: f.summon,
+      appearance: f.loadout.appearance,
+    };
+  }
+
+  public buildHUDSnapshot(): BattleHUDSnapshot {
+    return {
+      phase: this.phase,
+      round: this.round,
+      timer: Math.ceil(this.roundTimer),
+      bannerText: this.bannerText,
+      bannerSub: this.bannerSub,
+      arena: this.arena,
+      p1: this.toHUD(this.p1),
+      p2: this.toHUD(this.p2),
+      statsP1: { ...this.statsP1 },
+      statsP2: { ...this.statsP2 },
+      usedBreedsP1: [...this.usedBreedsP1],
+      usedBreedsP2: [...this.usedBreedsP2],
+      winner: this.winner,
+    };
+  }
+
+  private emitHUD(): void {
+    this.onHUD(this.buildHUDSnapshot());
+  }
+}
+
+function emptyStats(): MatchPlayerStats {
+  return {
+    damageDealt: 0,
+    maxCombo: 0,
+    beansFarmed: 0,
+    summonHits: 0,
+    gumHealed: 0,
+    gumSplats: 0,
+    subsUsed: 0,
+    dingDongCount: 0,
+  };
+}
