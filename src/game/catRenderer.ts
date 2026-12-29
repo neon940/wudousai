@@ -32,6 +32,7 @@ export interface CatPose {
   staticCharge?: number; // Ragdoll static 0..1
   inBox?: boolean; // Tabby box mode
   calicoSoul?: -1 | 0 | 1 | 2; // Calico tri-soul aura: 0 Orange ATK, 1 Black SPD, 2 White Shield
+  coalHeat?: number; // Siamese 挖煤黑化 0..1 (gets visibly darker like a real Siamese in winter!)
   pancake?: boolean; // Flattened into a hilarious flat Cat Pancake (猫饼) by Dayun Truck!
   whirled?: number; // Spinning wildly in Big Dog's Bruce Tornado head-thrash (布鲁斯大旋风)!
   boxTrapped?: boolean; // Giant parcel box jammed on head by Box Drop summon!
@@ -261,6 +262,29 @@ export function drawCat(
         ctx.rotate(pose.facing * (-0.3 - pose.animPhase * Math.PI * 1.85));
         ctx.translate(0, 22 * scale);
       }
+    } else if (atkBreed === 'siamese') {
+      // 🖤 挖煤暹罗: 1A黑爪刺拳 -> 2A话痨甩头 -> 3A煤灰回旋踢 -> 4A挖煤飞扑 -> 5A焦炭升龙爪!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 13 * scale, 0);
+        ctx.rotate(pose.facing * 0.16);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 10 * scale, -Math.abs(Math.sin(pose.time * 40)) * 7 * scale);
+        ctx.rotate(pose.facing * (-0.22 + atkSwing * 0.35));
+      } else if (atkStep === 3) {
+        // Nimble soot-trail spinning kick!
+        ctx.translate(pose.facing * atkSwing * 8 * scale, -atkSwing * 12 * scale);
+        const sp = Math.cos(pose.animPhase * Math.PI * 2);
+        sx *= Math.abs(sp) < 0.28 ? 0.28 : Math.abs(sp);
+        if (sp < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        // Low coal-mining lunge pounce!
+        ctx.translate(pose.facing * atkSwing * 22 * scale, -atkSwing * 14 * scale);
+        ctx.rotate(pose.facing * 0.3);
+      } else {
+        // 5A Soaring Charcoal Dragon Uppercut!
+        ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 30 * scale);
+        ctx.rotate(pose.facing * -0.58);
+      }
     } else {
       // 🐯 中华狸花 (default): 1A咏春直拳 -> 2A双爪X斩 -> 3A360°神龙扫尾 -> 4A倒挂兔子蹬鹰 -> 5A功夫烈焰飞踹!
       if (atkStep === 1) {
@@ -366,7 +390,8 @@ export function drawCat(
     (atkBreed === 'tabby' && atkStep === 3) ||
     (atkBreed === 'mainecoon' && atkStep === 3) ||
     (atkBreed === 'cow' && atkStep === 3) ||
-    (atkBreed === 'ragdoll' && atkStep === 3)
+    (atkBreed === 'ragdoll' && atkStep === 3) ||
+    (atkBreed === 'siamese' && atkStep === 3)
   ) {
     const auraColor =
       atkBreed === 'mainecoon'
@@ -375,7 +400,9 @@ export function drawCat(
           ? '#38BDF8'
           : atkBreed === 'ragdoll'
             ? '#EC4899'
-            : '#FACC15';
+            : atkBreed === 'siamese'
+              ? '#44403C'
+              : '#FACC15';
     ctx.save();
     ctx.strokeStyle = auraColor;
     ctx.lineWidth = 7;
@@ -420,7 +447,8 @@ export function drawCat(
   const isKickPose =
     (atkBreed === 'tabby' && (atkStep === 4 || atkStep === 5)) ||
     (atkBreed === 'calico' && atkStep === 5) ||
-    (atkBreed === 'ragdoll' && atkStep === 5);
+    (atkBreed === 'ragdoll' && atkStep === 5) ||
+    (atkBreed === 'siamese' && atkStep === 3);
   if (isKickPose) {
     const kickExt = 18 + atkSwing * 22;
     [-1, 1].forEach((lane) => {
@@ -452,8 +480,9 @@ export function drawCat(
       ctx.restore();
     });
   } else {
-    drawLeg(ctx, appearance.primaryColor, -m.bw * 0.56, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 9, pose);
-    drawLeg(ctx, appearance.primaryColor, m.bw * 0.42, -m.legH, m.legH, Math.sin(runCycle) * 9, pose);
+    const legCol = appearance.pattern === 'siamese' ? appearance.secondaryColor : appearance.primaryColor;
+    drawLeg(ctx, legCol, -m.bw * 0.56, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 9, pose);
+    drawLeg(ctx, legCol, m.bw * 0.42, -m.legH, m.legH, Math.sin(runCycle) * 9, pose);
   }
 
   // Puffed back fur spikes anchored flush onto the curved torso ellipse (drawn behind torso outline!)
@@ -491,6 +520,11 @@ export function drawCat(
   ctx.beginPath();
   ctx.ellipse(-2, bodyY + m.bh * 0.65, m.bw, m.bh * 0.55, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Siamese progressive "挖煤黑化" torso darkening!
+  if ((pose.coalHeat ?? 0) > 0.15) {
+    ctx.fillStyle = `rgba(28, 22, 18, ${Math.min(0.62, pose.coalHeat! * 0.58)})`;
+    ctx.fillRect(-m.bw - 4, bodyY - m.bh - 4, m.bw * 2 + 8, m.bh * 2 + 8);
+  }
   // Tire tread marks stamped across back when flattened into a Cat Pancake by Dayun Truck!
   if (pose.pancake) {
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
@@ -513,13 +547,15 @@ export function drawCat(
 
   // 4. Front legs / Attacking martial-arts limbs tailored per Cat Breed!
   const isSwiping = pose.state === 'attack' || pose.state === 'skill' || pose.state === 'ultimate';
-  drawLeg(ctx, appearance.primaryColor, -m.bw * 0.36, -m.legH, m.legH, Math.sin(runCycle) * 10, pose);
+  const frontLegCol = appearance.pattern === 'siamese' ? appearance.secondaryColor : appearance.primaryColor;
+  drawLeg(ctx, frontLegCol, -m.bw * 0.36, -m.legH, m.legH, Math.sin(runCycle) * 10, pose);
   const isTwinClaw =
     (atkBreed === 'tabby' && atkStep === 2) ||
     (atkBreed === 'cow' && (atkStep === 2 || atkStep === 5)) ||
     (atkBreed === 'mainecoon' && (atkStep === 2 || atkStep === 5)) ||
     (atkBreed === 'ragdoll' && atkStep === 2) ||
-    (atkBreed === 'calico' && atkStep === 3);
+    (atkBreed === 'calico' && atkStep === 3) ||
+    (atkBreed === 'siamese' && (atkStep === 2 || atkStep === 5));
   const isTuckedPaws =
     isKickPose ||
     (atkBreed === 'tabby' && atkStep === 3) ||
@@ -951,9 +987,10 @@ function drawCatHead(
   ctx.clip();
   // Face pattern
   if (a.pattern === 'siamese') {
-    ctx.fillStyle = a.secondaryColor;
+    const darkBoost = pose.coalHeat ?? 0;
+    ctx.fillStyle = darkBoost > 0.7 ? '#1C1614' : a.secondaryColor;
     ctx.beginPath();
-    ctx.ellipse(3, 3, r * 0.7, r * 0.56, 0, 0, Math.PI * 2);
+    ctx.ellipse(4, 3, r * (0.68 + darkBoost * 0.28), r * (0.56 + darkBoost * 0.26), 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (a.pattern === 'bicolor') {
     // Soft curved inverted-V tuxedo/bicolor muzzle & chin (no harsh triangle!)

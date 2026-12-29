@@ -1,4 +1,4 @@
-export type BreedId = 'orange' | 'cow' | 'mainecoon' | 'ragdoll' | 'tabby' | 'sphynx' | 'calico';
+export type BreedId = 'orange' | 'cow' | 'mainecoon' | 'ragdoll' | 'tabby' | 'sphynx' | 'calico' | 'siamese';
 
 export type PatchId =
   | 'cucumber_jump'

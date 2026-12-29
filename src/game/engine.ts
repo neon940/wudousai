@@ -187,8 +187,9 @@ interface Fighter {
   tauntedTo: { x: number; z: number } | null;
   pancakeTimer: number; // Squashed into a flat Cat Pancake (猫饼) by Dayun Truck!
   boxTrappedTimer: number; // Parcel box jammed on head by Box Drop summon!
-  calicoSoul: 0 | 1 | 2; // 0: 橘魂(攻+14%), 1: 黑魂(速+18%), 2: 白魂(护盾)
+  calicoSoul: 0 | 1 | 2; // 0: 橘魂(攻+12%), 1: 黑魂(速+17%), 2: 白魂(护盾)
   calicoFlipUsed: boolean;
+  coalHeat: number; // Siamese 挖煤黑化 0..1 (higher ATK, full = guaranteed soot crit!)
   statusTag: string;
 
   // AI memory
@@ -200,7 +201,7 @@ interface Fighter {
 interface Projectile {
   id: number;
   owner: 1 | 2;
-  kind: 'hairball' | 'wind_claw' | 'pharaoh_beam' | 'cup' | 'thunder_cloud' | 'lucky_coin' | 'mini_hairball' | 'mini_coin' | 'pharaoh_coffin';
+  kind: 'hairball' | 'wind_claw' | 'pharaoh_beam' | 'cup' | 'thunder_cloud' | 'lucky_coin' | 'mini_hairball' | 'mini_coin' | 'pharaoh_coffin' | 'meow_wave' | 'coal_bomb';
   x: number;
   y: number;
   z: number;
@@ -295,6 +296,7 @@ interface SpecialVFX {
     | 'paw_stamp'
     | 'pharaoh_pyramid'
     | 'sand_pillar'
+    | 'coal_storm'
     | 'cat_bowl'
     | 'lucky_coins'
     | 'impact_star'
@@ -543,6 +545,7 @@ export class DuelEngine {
       boxTrappedTimer: 0,
       calicoSoul: 0,
       calicoFlipUsed: false,
+      coalHeat: 0,
       statusTag: '',
       aiThinkTimer: 0.2,
       aiIntent: 'approach',
@@ -634,6 +637,7 @@ export class DuelEngine {
     f.boxTrappedTimer = 0;
     f.calicoSoul = 0;
     f.calicoFlipUsed = false;
+    f.coalHeat = this.arena.id === 'winter_snow' ? 0.35 : 0.1;
     f.statusTag = '';
     f.orangeTimer = 7 + Math.random() * 4;
     f.tailTimer = 6.5;
@@ -868,6 +872,7 @@ export class DuelEngine {
       boxTrappedTimer: Number(f.boxTrappedTimer.toFixed(2)),
       tauntedTo: f.tauntedTo,
       calicoSoul: f.calicoSoul,
+      coalHeat: Number(f.coalHeat.toFixed(2)),
       loadout: f.loadout,
     });
     return {
@@ -1519,6 +1524,9 @@ export class DuelEngine {
           : f.calicoSoul === 1
             ? '⚫ 三花·黑魂 (移速+17%)'
             : '⚪ 三花·白魂 (招财护盾)';
+    } else if (f.breed.id === 'siamese') {
+      const pct = Math.round(f.coalHeat * 100);
+      f.statusTag = f.coalHeat >= 0.99 ? '🖤 焦炭满黑化! 下击暴击!' : `🖤 挖煤黑化 ${pct}%`;
     } else if (f.breed.id === 'sphynx' && distToFoe < 195) {
       staRegen *= 1.85;
       f.statusTag = '👑 被动: 法老神佑 CD+20% 回耐+';
@@ -2037,6 +2045,9 @@ export class DuelEngine {
       } else if (f.breed.id === 'calico') {
         f.vx = f.facing * 240;
         this.cycleCalicoSoul(f);
+      } else if (f.breed.id === 'siamese') {
+        f.vx = f.facing * 490;
+        this.addSiameseCoal(f, 0.26);
       }
       sound.meow(true);
       this.spawnFloat(f.x, f.z - 84, f.breed.skill1.shortName + '!', f.breed.skill1.accent, 18, true);
@@ -2073,6 +2084,9 @@ export class DuelEngine {
         f.vx = f.facing * 480;
         f.vy = 230;
         this.cycleCalicoSoul(f);
+      } else if (f.breed.id === 'siamese') {
+        f.vx = -f.facing * 90;
+        this.addSiameseCoal(f, 0.26);
       }
       sound.hiss();
       this.spawnFloat(f.x, f.z - 84, f.breed.skill2.shortName + '!', f.breed.skill2.accent, 18, true);
@@ -2114,6 +2128,9 @@ export class DuelEngine {
       } else if (f.breed.id === 'calico') {
         f.vx = -f.facing * 150;
         this.cycleCalicoSoul(f);
+      } else if (f.breed.id === 'siamese') {
+        f.vx = -f.facing * 120;
+        this.addSiameseCoal(f, 0.26);
       }
       sound.meow(true);
       this.spawnFloat(f.x, f.z - 86, f.breed.skill3.shortName + '!', f.breed.skill3.accent, 18, true);
@@ -2141,7 +2158,9 @@ export class DuelEngine {
           ? 0.98
           : bid === 'cow'
             ? 0.97
-            : bid === 'orange'
+            : bid === 'siamese'
+              ? 0.96
+              : bid === 'orange'
               ? 1.12
               : bid === 'mainecoon'
                 ? 1.06
@@ -2193,6 +2212,11 @@ export class DuelEngine {
       else if (f.comboStep === 3) f.vx = f.facing * 135;
       else if (f.comboStep === 4) f.vx = -f.facing * 50; // Chic coin-flick!
       else { f.vx = f.facing * 255; f.vy = Math.max(f.vy, 240); } // Royal high backflip kick!
+    } else if (bid === 'siamese') {
+      if (f.comboStep <= 2) f.vx = f.facing * 140;
+      else if (f.comboStep === 3) { f.vx = f.facing * 165; f.vy = Math.max(f.vy, 130); }
+      else if (f.comboStep === 4) { f.vx = f.facing * 235; f.vy = Math.max(f.vy, 160); }
+      else { f.vx = f.facing * 220; f.vy = Math.max(f.vy, 300); } // Charcoal rising dragon claw!
     } else {
       // Tabby: Wing Chun -> Cross -> Dragon Tail -> Somersault Rabbit-Kick -> Blazing Flying Kick!
       if (f.comboStep === 1) f.vx = f.facing * 115;
@@ -2309,7 +2333,7 @@ export class DuelEngine {
 
     // Per-cat bespoke hitboxes (generous 2.5D X & Z feel!)
     const isSpinAoe =
-      (step === 3 && (bid === 'tabby' || bid === 'cow' || bid === 'ragdoll' || bid === 'orange')) ||
+      (step === 3 && (bid === 'tabby' || bid === 'cow' || bid === 'ragdoll' || bid === 'orange' || bid === 'siamese')) ||
       (step === 5 && (bid === 'orange' || bid === 'ragdoll'));
     const range =
       (bid === 'sphynx' && step === 4
@@ -2367,8 +2391,9 @@ export class DuelEngine {
         mainecoon: '巨尾砸地!',
         ragdoll: '仙女转圈!',
         tabby: '旋风扫尾!',
-        sphynx: '蛇形滑铲!',
+        sphynx: '沙暴滑步!',
         calico: '招财狂拍!',
+        siamese: '煤灰回旋踢!',
       };
       this.applyHit(f, foe, {
         damage: 46,
@@ -2385,7 +2410,8 @@ export class DuelEngine {
         cow: '瞬步反划!',
         mainecoon: '雄狮冲肩!',
         tabby: '兔子蹬鹰!',
-        sphynx: '金眼闪击!',
+        sphynx: '荷鲁斯眼闪!',
+        siamese: '挖煤飞扑!',
       };
       this.applyHit(f, foe, {
         damage: bid === 'sphynx' ? 56 : 51,
@@ -2406,6 +2432,7 @@ export class DuelEngine {
         tabby: '#F97316',
         sphynx: '#FACC15',
         calico: '#FACC15',
+        siamese: '#0EA5E9',
       };
       const finTag: Record<string, string> = {
         orange: '🍊 十斤铁头大坐! (CD-1.2s)',
@@ -2413,11 +2440,15 @@ export class DuelEngine {
         mainecoon: '🦁 百兽裂地三爪! (CD-1.2s)',
         ragdoll: '🎀 静电雷鸣推掌! (CD-1.2s)',
         tabby: '🔥 功夫烈焰飞踹! (CD-1.2s)',
-        sphynx: '👁 法老金刃抽脸! (CD-1.2s)',
+        sphynx: '👑 法老金刃斩! (CD-1.2s)',
         calico: '🪙 翻脸爆金币踢! (+0.3豆 CD-1.2s)',
+        siamese: '🖤 焦炭升龙爪! (念经+12耐 CD-1.2s)',
       };
       if (bid === 'calico') {
         f.chakra = Math.min(MAX_CHAKRA, f.chakra + 0.3);
+      } else if (bid === 'siamese') {
+        f.stamina = Math.min(f.maxStamina, f.stamina + 12);
+        foe.slowTimer = Math.max(foe.slowTimer, 1.4);
       }
       this.spawnRing(foe.x, foe.z - foe.y - 24, finColor[bid] ?? '#F97316', 132);
       this.spawnSlashArc(f.x + f.facing * 56, f.z - f.y - 34, f.facing, finColor[bid] ?? '#F97316');
@@ -2578,6 +2609,26 @@ export class DuelEngine {
           });
         }
       }
+    } else if (id === 'siamese') {
+      // 挖煤黑烟突: fast coal-smoke flurry dashing through & launching on last hit!
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0) {
+        f.actionTickTimer = 0.125;
+        this.spawnSmoke(f.x - f.facing * 24, f.z - 18, 2);
+        this.spawnSlashArc(f.x + f.facing * 58, f.z - 30, f.facing, '#78716C');
+        if (Math.abs(foe.x - f.x) < 156 && dz < 80) {
+          const last = f.stateTimer < 0.14;
+          this.applyHit(f, foe, {
+            damage: last ? 46 : 25,
+            knockX: f.facing * (last ? 235 : 90),
+            launchY: last ? 445 : 95,
+            stun: last ? 0.58 : 0.36,
+            heavy: last,
+            isSkill: true,
+            tag: last ? '🖤 挖煤升空爪!' : undefined,
+          });
+        }
+      }
     }
   }
 
@@ -2715,6 +2766,35 @@ export class DuelEngine {
             tag: isSecond ? '⚫ 黑魂空翻踢!' : '🟠 橘魂突袭!',
           });
         }
+      }
+    } else if (id === 'siamese') {
+      // 百贝话痨音波: 3 giant wide-angle "喵——!!" sonic shout rings!
+      f.actionTickTimer -= dt;
+      if (f.actionTickTimer <= 0 && f.stateTimer > 0.12) {
+        f.actionTickTimer = 0.15;
+        const grp = Math.floor(this.time * 2) * 10 + f.id;
+        sound.meow(true);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'meow_wave',
+          x: f.x + f.facing * 44,
+          y: 30,
+          z: f.z,
+          vx: f.facing * 720,
+          vy: 0,
+          vz: 0,
+          radius: 44,
+          damage: 39,
+          stun: 0.44,
+          knockX: f.facing * 175,
+          launchY: 135,
+          life: 0.92,
+          grantsBean: true,
+          castGroupId: grp,
+          color: '#38BDF8',
+          rot: 0,
+        });
       }
     }
   }
@@ -2887,6 +2967,50 @@ export class DuelEngine {
         });
         sound.uiClick(880);
       }
+    } else if (id === 'siamese') {
+      // 焦糖煤球炸弹: lobs 2 explosive charcoal coal bombs (near-mid & mid-far) that burst into soot shockwaves!
+      if (!f.actionHitDone && f.animPhase > 0.28) {
+        f.actionHitDone = true;
+        const grp = this.nextId++;
+        [
+          { spd: 265, vy: 265 },
+          { spd: 465, vy: 285 },
+        ].forEach(({ spd, vy }) => {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'coal_bomb',
+            x: f.x + f.facing * 36,
+            y: 44,
+            z: f.z,
+            vx: f.facing * spd,
+            vy,
+            vz: 0,
+            radius: 38,
+            damage: 56,
+            stun: 0.62,
+            knockX: f.facing * 185,
+            launchY: 360,
+            life: 1.45,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#292524',
+            rot: 0,
+          });
+        });
+        sound.swipe(0.8);
+      }
+    }
+  }
+
+  private addSiameseCoal(f: Fighter, amount: number): void {
+    const mult = this.arena.id === 'winter_snow' ? 2.0 : 1.0;
+    const prev = f.coalHeat;
+    f.coalHeat = Math.min(1, f.coalHeat + amount * mult);
+    if (prev < 1 && f.coalHeat >= 1) {
+      sound.glitch();
+      this.spawnRing(f.x, f.z - 22, '#44403C', 110);
+      this.spawnFloat(f.x, f.z - 112, '🖤 冻成黑煤球啦!! 下击焦炭暴击!', '#F59E0B', 17, true);
     }
   }
 
@@ -2986,6 +3110,17 @@ export class DuelEngine {
           color: '#FACC15',
           life: 0.44,
           maxLife: 0.44,
+        });
+      } else if (bid === 'siamese') {
+        f.coalHeat = 1;
+        this.vfxList.push({
+          kind: 'coal_storm',
+          x: foe.x + (Math.random() - 0.5) * 115,
+          y: foe.z - 28,
+          facing: f.facing,
+          color: '#38BDF8',
+          life: 0.38,
+          maxLife: 0.38,
         });
       }
 
@@ -3150,6 +3285,10 @@ export class DuelEngine {
     if (attacker.breed.id === 'calico' && attacker.calicoSoul === 0) {
       atkMult *= 1.12;
     }
+    // Siamese Passive 【挖煤黑化】: up to +14% ATK as coat darkens!
+    if (attacker.breed.id === 'siamese' && attacker.coalHeat > 0) {
+      atkMult *= 1 + attacker.coalHeat * 0.14;
+    }
 
     let defMult = 1 - defender.breed.stats.def * 0.0016;
     // Maine Coon heavy hits ignore box shield!
@@ -3166,6 +3305,13 @@ export class DuelEngine {
       attacker.overclockCrit = false;
       dmg = Math.round(dmg * 1.38);
       isCrit = true;
+    } else if (attacker.breed.id === 'siamese' && attacker.coalHeat >= 0.99 && !opts.isUlt) {
+      // Full Siamese Coal Overload crit + soot slow!
+      attacker.coalHeat = 0.25;
+      dmg = Math.round(dmg * 1.32);
+      defender.slowTimer = Math.max(defender.slowTimer, 1.8);
+      isCrit = true;
+      this.spawnFloat(defender.x, defender.z - 122, '🖤 焦炭满黑暴击! 糊煤减速!', '#F59E0B', 17, true);
     } else if (this.arena.id === 'winter_snow' && opts.heavy && Math.random() < 0.22) {
       dmg = Math.round(dmg * 1.35);
       isCrit = true;
@@ -3188,6 +3334,13 @@ export class DuelEngine {
     // Ragdoll Passive 【仙女蓄电】: ranged skill hits restore +15 stamina!
     if (attacker.breed.id === 'ragdoll' && opts.isRangedSkill) {
       attacker.stamina = Math.min(attacker.maxStamina, attacker.stamina + 15);
+    }
+    // Siamese Code 【话痨念经协议】: skill hits restore +12 stamina & taking hits darkens coat!
+    if (attacker.breed.id === 'siamese' && opts.isSkill) {
+      attacker.stamina = Math.min(attacker.maxStamina, attacker.stamina + 12);
+    }
+    if (defender.breed.id === 'siamese') {
+      this.addSiameseCoal(defender, 0.13);
     }
 
     // NARUTO MOBILE 蹭豆 SYSTEM:
@@ -3416,6 +3569,34 @@ export class DuelEngine {
         p.vy -= 900 * dt;
         p.y = Math.max(0, p.y + p.vy * dt);
         if (p.y === 0) p.vy = Math.abs(p.vy) * 0.45;
+      } else if (p.kind === 'coal_bomb') {
+        p.vy -= 980 * dt;
+        p.y += p.vy * dt;
+        if (p.y <= 0) {
+          p.y = 0;
+          // Coal bomb explodes on ground contact into a wide 152px soot blast!
+          const foe = p.owner === 1 ? this.p2 : this.p1;
+          const attacker = p.owner === 1 ? this.p1 : this.p2;
+          this.spawnRing(p.x, p.z, '#292524', 152);
+          this.spawnSmoke(p.x, p.z - 16, 6);
+          sound.hit(true);
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < 152 && foe.invulnTimer <= 0) {
+            foe.slowTimer = Math.max(foe.slowTimer, 2.0);
+            this.applyHit(attacker, foe, {
+              damage: p.damage,
+              knockX: p.knockX,
+              launchY: p.launchY,
+              stun: p.stun,
+              heavy: true,
+              isSkill: true,
+              isRangedSkill: true,
+              castGroupId: p.castGroupId,
+              tag: '🖤 煤球炸裂! 糊煤减速!',
+            });
+          }
+          this.projectiles.splice(i, 1);
+          continue;
+        }
       }
       p.rot += dt * 14;
 
@@ -3464,7 +3645,7 @@ export class DuelEngine {
         Math.abs(p.y - (foe.y + 26)) < 58 &&
         foe.invulnTimer <= 0
       ) {
-        if (p.kind === 'hairball' || p.kind === 'lucky_coin') foe.slowTimer = 1.8;
+        if (p.kind === 'hairball' || p.kind === 'lucky_coin' || p.kind === 'coal_bomb') foe.slowTimer = 1.8;
         this.applyHit(attacker, foe, {
           damage: p.damage,
           knockX: p.knockX,
@@ -3476,18 +3657,22 @@ export class DuelEngine {
           castGroupId: p.castGroupId,
           tag:
             p.kind === 'pharaoh_beam'
-              ? '法老定身!'
-              : p.kind === 'hairball'
-                ? '毛球减速!'
-                : p.kind === 'mini_hairball'
-                  ? '🎀 甩尾小毛球!'
-                  : p.kind === 'lucky_coin'
-                    ? '🪙 招财金币减速!'
-                    : p.kind === 'mini_coin'
-                      ? '🪙 招财小铜钱!'
-                      : p.kind === 'cup'
-                        ? '杯子砸头!'
-                        : undefined,
+              ? '👑 荷鲁斯石化定身!'
+              : p.kind === 'meow_wave'
+                ? '📢 喵——!! 吵晕啦!'
+                : p.kind === 'coal_bomb'
+                  ? '🖤 煤球直击!'
+                  : p.kind === 'hairball'
+                    ? '毛球减速!'
+                    : p.kind === 'mini_hairball'
+                      ? '🎀 甩尾小毛球!'
+                      : p.kind === 'lucky_coin'
+                        ? '🪙 招财金币减速!'
+                        : p.kind === 'mini_coin'
+                          ? '🪙 招财小铜钱!'
+                          : p.kind === 'cup'
+                            ? '杯子砸头!'
+                            : undefined,
         });
         if (p.kind === 'pharaoh_beam' && foe.state !== 'knockdown') {
           foe.state = 'stun';
@@ -4060,6 +4245,7 @@ export class DuelEngine {
       tabby: 'Box.obsess()',
       sphynx: 'Pharaoh.curse(404)',
       calico: 'Calico.flip()',
+      siamese: 'Meow.loop(999dB)',
     };
     const palette = ['#22D3EE', '#4ADE80', '#FACC15', '#FB7185', '#C084FC'];
 
@@ -4461,6 +4647,7 @@ export class DuelEngine {
             staticCharge: f.staticCharge,
             inBox: f.inBoxTimer > 0,
             calicoSoul: f.breed.id === 'calico' ? f.calicoSoul : -1,
+            coalHeat: f.breed.id === 'siamese' ? f.coalHeat : 0,
             pancake: f.pancakeTimer > 0,
             whirled: f.state === 'bitten' ? 1 : 0,
             boxTrapped: f.boxTrappedTimer > 0,
@@ -4584,6 +4771,37 @@ export class DuelEngine {
             ctx.arc(24, 0, 17, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+          } else if (p.kind === 'meow_wave') {
+            ctx.rotate(-p.rot);
+            // Wide blue-gold "喵!!" sonic soundwave arcs!
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius * 0.85, -0.95, 0.95);
+            ctx.stroke();
+            ctx.strokeStyle = '#FEF08A';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(-8, 0, p.radius * 0.55, -0.85, 0.85);
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 16px "Noto Sans SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('喵!', 2, 5);
+          } else if (p.kind === 'coal_bomb') {
+            // Glowing dark charcoal lump with hot orange embers!
+            ctx.fillStyle = '#1C1917';
+            ctx.strokeStyle = '#F97316';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius * 0.68, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FACC15';
+            ctx.beginPath();
+            ctx.arc(-5, -4, 4, 0, Math.PI * 2);
+            ctx.arc(6, 5, 3, 0, Math.PI * 2);
+            ctx.fill();
           } else if (p.kind === 'lucky_coin' || p.kind === 'mini_coin') {
             ctx.fillStyle = '#FACC15';
             ctx.strokeStyle = '#92400E';
@@ -4772,6 +4990,25 @@ export class DuelEngine {
           ctx.fill();
           ctx.stroke();
         });
+      } else if (v.kind === 'coal_storm') {
+        // Siamese Ultimate: dark coal meteors + 120dB sonic "喵!!" rings!
+        ctx.translate(v.x, v.y);
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 6 * alpha;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26 + progress * 85, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#1C1917';
+        ctx.strokeStyle = '#F97316';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, -10 + progress * 24, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF08A';
+        ctx.font = '900 20px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('喵!!', 0, -3);
       } else if (v.kind === 'sand_pillar') {
         // Towering golden desert sand geyser erupting upward!
         ctx.translate(v.x, v.y);
