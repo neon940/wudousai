@@ -261,7 +261,10 @@ interface Fighter {
   dashPerfectWindow: number; // 0.24s perfect-dodge bullet-time window!
   statusTag: string;
 
-  // AI memory
+  // AI memory & manual directional steering for Minato-style mobility
+  lastMoveX: number;
+  lastMoveZ: number;
+  comboStage: number;
   aiThinkTimer: number;
   aiIntent: 'approach' | 'retreat' | 'circle' | 'engage';
   aiStrafeDir: number;
@@ -434,6 +437,7 @@ interface SpecialVFX {
     | 'sword_pa_slash'
     | 'vine_pa_lash'
     | 'ice_shatter'
+    | 'raijin_flash'
     | 'perfect_dodge'
     | 'cat_bowl'
     | 'lucky_coins'
@@ -446,6 +450,7 @@ interface SpecialVFX {
   life: number;
   maxLife: number;
   angle?: number;
+  len?: number;
   appearance?: CatAppearance;
 }
 
@@ -511,7 +516,7 @@ export class DuelEngine {
   private hitStopTimer = 0;
   private trauma = 0;
   private hitZoom = 0; // Subtle impact camera punch zoom (0..0.075), decays in real time!
-  public shakeEnabled = true;
+  public shakeEnabled = false;
   public paused = false;
 
   private hazardTimer = 7.5;
@@ -823,6 +828,9 @@ export class DuelEngine {
       catnipDizzyTimer: 0,
       dashPerfectWindow: 0,
       statusTag: '',
+      lastMoveX: 0,
+      lastMoveZ: 0,
+      comboStage: 0,
       aiThinkTimer: 0.2,
       aiIntent: 'approach',
       aiStrafeDir: 1,
@@ -946,6 +954,9 @@ export class DuelEngine {
     f.curseMarks = 0;
     f.catnipDizzyTimer = 0;
     f.dashPerfectWindow = 0;
+    f.lastMoveX = 0;
+    f.lastMoveZ = 0;
+    f.comboStage = 0;
     f.statusTag = '';
     f.orangeTimer = 7 + Math.random() * 4;
     f.tailTimer = 6.5;
@@ -2649,6 +2660,32 @@ export class DuelEngine {
       return;
     }
 
+    // Record continuous manual steering vector every frame so Minato-style multi-blinks steer cleanly!
+    {
+      let smx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      let smz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+      if (f.id === 1 && Math.hypot(this.joyX, this.joyZ) > 0.16) {
+        smx = this.joyX;
+        smz = this.joyZ;
+      } else if (
+        f.id === 2 &&
+        this.config.mode === 'online' &&
+        this.remoteP2Input &&
+        Math.hypot(this.remoteP2Input.joyX, this.remoteP2Input.joyZ) > 0.16
+      ) {
+        smx = this.remoteP2Input.joyX;
+        smz = this.remoteP2Input.joyZ;
+      }
+      const slen = Math.hypot(smx, smz);
+      if (slen > 0.12) {
+        f.lastMoveX = smx / Math.max(1, slen);
+        f.lastMoveZ = smz / Math.max(1, slen);
+      } else {
+        f.lastMoveX = 0;
+        f.lastMoveZ = 0;
+      }
+    }
+
     // Free neutral movement & action triggers!
     let mx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     let mz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
@@ -2709,7 +2746,7 @@ export class DuelEngine {
 
       // Ragdoll static charge builds while moving!
       if (f.breed.id === 'ragdoll') {
-        f.staticCharge = Math.min(1, f.staticCharge + dt * 0.19);
+        f.staticCharge = Math.min(1, f.staticCharge + dt * 0.28);
       }
     } else {
       f.state = 'idle';
@@ -2750,14 +2787,14 @@ export class DuelEngine {
     // 2. Ragdoll: StaticFur.discharge()
     if (f.breed.id === 'ragdoll' && f.staticCharge >= 1) {
       const dist = Math.hypot(f.x - foe.x, (f.z - foe.z) * 1.4);
-      if (dist < 120 && foe.invulnTimer <= 0) {
+      if (dist < 145 && foe.invulnTimer <= 0) {
         f.staticCharge = 0;
         sound.glitch();
-        this.spawnRing(f.x, f.z - 25, '#38BDF8', 105);
+        this.spawnRing(f.x, f.z - 25, '#38BDF8', 135);
         this.spawnFloat(f.x, f.z - 90, 'StaticFur.discharge() 静电啪!', '#38BDF8', 17, true);
         const dir = foe.x >= f.x ? 1 : -1;
         this.applyHit(f, foe, {
-          damage: 74,
+          damage: 118,
           knockX: dir * 320,
           launchY: 220,
           stun: 0.6,
@@ -3057,26 +3094,27 @@ export class DuelEngine {
       });
       this.spawnFloat(f.x, f.z - 128, '🌪 秘卷·巨型吸猫气旋!! 持续吸附+狂风加速!', '#2DD4BF', 22, true);
     } else if (sc.id === 'thunder_strike') {
-      // 全屏 3 连粗壮黄金天雷连续直劈对手头顶!
+      // 前方三连推进天雷 (纯手动面向直线轰落，无强制索敌!)
       sound.thunderCrack();
-      this.addTrauma(0.68);
-      this.spawnFloat(f.x, f.z - 128, '⚡ 秘卷·三连天雷滚滚!! 全屏劈顶!', '#FACC15', 22, true);
-      [0.02, 0.26, 0.5].forEach((dly, idx) => {
+      this.addTrauma(0.62);
+      this.spawnFloat(f.x, f.z - 128, '⚡ 秘卷·前方三连推进天雷!!', '#FACC15', 22, true);
+      [0.04, 0.2, 0.36].forEach((dly, idx) => {
+        const tx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, f.x + f.facing * (125 + idx * 130)));
         this.projectiles.push({
           id: this.nextId++,
           owner: f.id,
           kind: 'sky_thunder',
-          x: foe.x + (idx === 0 ? 0 : (Math.random() - 0.5) * 40),
+          x: tx,
           y: 180,
-          z: foe.z,
+          z: f.z,
           vx: 0,
           vy: 0,
           vz: 0,
-          radius: 135,
+          radius: 145,
           damage: idx === 2 ? 95 : 62,
-          stun: idx === 2 ? 1.3 : 0.7,
+          stun: idx === 2 ? 1.2 : 0.7,
           knockX: f.facing * 75,
-          launchY: idx === 2 ? 320 : 120,
+          launchY: idx === 2 ? 340 : 120,
           life: dly + 0.35,
           delay: dly,
           color: '#FACC15',
@@ -3171,8 +3209,10 @@ export class DuelEngine {
       return;
     }
 
-    // Face opponent if close-ish
-    if (Math.abs(foe.x - f.x) > 10) {
+    // Respect manual steering direction for Minato-style freedom; only auto-face if neutral!
+    if (Math.abs(f.lastMoveX) >= 0.2) {
+      f.facing = f.lastMoveX > 0 ? 1 : -1;
+    } else if (Math.abs(foe.x - f.x) > 10) {
       f.facing = foe.x >= f.x ? 1 : -1;
     }
 
@@ -3257,26 +3297,29 @@ export class DuelEngine {
         if (!allowSkillCancel) this.spawnFloat(f.x, f.z - 96, '组合技需技1与技2同时就绪!', '#F59E0B', 15);
         return;
       }
-      f.cdSkill1 = f.breed.skill1.cooldown;
-      f.cdSkill2 = f.breed.skill2.cooldown;
-      this.spendStamina(f, 22);
+      f.cdSkill1 = f.breed.skill1.cooldown * 0.75;
+      f.cdSkill2 = f.breed.skill2.cooldown * 0.75;
+      this.spendStamina(f, 20);
       f.state = 'skill';
       f.actionKind = 'combo_skill';
-      f.stateTimer = 0.64;
+      f.stateTimer = 0.72;
       f.animPhase = 0;
       f.actionHitDone = false;
       f.skillChakraGranted = false;
       f.actionTickTimer = 0;
+      f.comboStage = 0;
       f.skillStartWindow = 0;
       f.lastSkillCast = '';
-      f.superArmorTimer = Math.max(f.superArmorTimer, 0.56);
+      f.invulnTimer = Math.max(f.invulnTimer, 0.42);
+      f.superArmorTimer = Math.max(f.superArmorTimer, 0.78);
       f.castColor = '#F59E0B';
-      f.scaleX = 1.28;
-      f.scaleY = 0.78;
+      f.scaleX = 1.3;
+      f.scaleY = 0.76;
+      if (this.shakeEnabled) this.hitZoom = Math.max(this.hitZoom, 0.055);
       if (f.breed.id === 'calico') this.cycleCalicoSoul(f);
       if (f.breed.id === 'siamese') this.addSiameseCoal(f, 0.6);
-      if (f.breed.id === 'blackcat') f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.55);
-      f.vx = f.facing * (f.breed.id === 'ragdoll' || f.breed.id === 'sphynx' ? 140 : 460);
+      if (f.breed.id === 'blackcat') f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.7);
+      f.vx = f.facing * (f.breed.id === 'ragdoll' || f.breed.id === 'sphynx' ? 220 : 520);
       sound.ultimate();
       this.vfxList.push({
         kind: 'combo_flash',
@@ -3284,10 +3327,10 @@ export class DuelEngine {
         y: f.z - 34,
         facing: f.facing,
         color: f.breed.skill1.accent,
-        life: 0.45,
-        maxLife: 0.45,
+        life: 0.52,
+        maxLife: 0.52,
       });
-      this.spawnFloat(f.x, f.z - 126, `🔥 组合技 · ${f.breed.comboSkillName}!!`, '#FEF08A', 21, true);
+      this.spawnFloat(f.x, f.z - 126, `🔥 融合技 · ${f.breed.comboSkillName}!!`, '#FEF08A', 21, true);
       if (f.patch.id === 'push_cup') this.spawnCupProjectile(f);
       return;
     }
@@ -3306,6 +3349,7 @@ export class DuelEngine {
       f.actionHitDone = false;
       f.skillChakraGranted = false;
       f.actionTickTimer = 0;
+      f.comboStage = 0;
       f.skillStartWindow = isSlide ? 0 : 0.24;
       f.lastSkillCast = isSlide ? '' : 'skill1';
       f.castColor = isSlide ? '#22D3EE' : f.breed.skill1.accent;
@@ -3320,7 +3364,8 @@ export class DuelEngine {
         if (isSlide) { f.vx = -f.facing * 50; }
         else { f.vx = 0; f.stateTimer = 0.58; f.superArmorTimer = Math.max(f.superArmorTimer, 0.45); }
       } else if (bid === 'cow') {
-        f.vx = -f.facing * 60;
+        f.invulnTimer = Math.max(f.invulnTimer, 0.22);
+        f.vx = 0;
       } else if (bid === 'mainecoon') {
         f.vx = f.facing * (isSlide ? 60 : 120);
         f.superArmorTimer = Math.max(f.superArmorTimer, 0.42);
@@ -3330,8 +3375,12 @@ export class DuelEngine {
         if (isSlide) { f.vx = f.facing * 420; f.vy = 200; }
         else { f.vx = f.facing * 120; }
       } else if (bid === 'sphynx') {
-        if (isSlide) { f.vx = f.facing * 620; f.invulnTimer = Math.max(f.invulnTimer, 0.22); f.liquidTimer = Math.max(f.liquidTimer, 0.38); }
-        else { f.vx = -f.facing * 80; }
+        if (isSlide) {
+          f.vx = f.facing * 720;
+          f.vz = f.lastMoveZ * 220;
+          f.invulnTimer = Math.max(f.invulnTimer, 0.28);
+          f.liquidTimer = Math.max(f.liquidTimer, 0.42);
+        } else { f.vx = -f.facing * 60; }
       } else if (bid === 'calico') {
         this.cycleCalicoSoul(f);
         f.vx = -f.facing * 70;
@@ -3379,6 +3428,7 @@ export class DuelEngine {
       f.actionHitDone = false;
       f.skillChakraGranted = false;
       f.actionTickTimer = 0;
+      f.comboStage = 0;
       f.skillStartWindow = isSlide ? 0 : 0.24;
       f.lastSkillCast = isSlide ? '' : 'skill2';
       f.castColor = isSlide ? '#22D3EE' : f.breed.skill2.accent;
@@ -3392,8 +3442,15 @@ export class DuelEngine {
         if (isSlide) { f.vx = f.facing * 520; f.superArmorTimer = 0.55; }
         else { f.vx = f.facing * 640; f.stateTimer = 0.72; f.superArmorTimer = 0.72; } // Blazing rolling fire-wheel!
       } else if (bid === 'cow') {
-        if (isSlide) { f.vx = f.facing * 520; }
-        else { f.stateTimer = 0.62; f.invulnTimer = Math.max(f.invulnTimer, 0.42); } // 3-Blink Z-Lightning Slash!
+        if (isSlide) {
+          f.vx = f.facing * 680;
+          f.vz = f.lastMoveZ * 260;
+          f.stateTimer = 0.56;
+          f.invulnTimer = Math.max(f.invulnTimer, 0.24);
+        } else {
+          f.stateTimer = 0.6;
+          f.invulnTimer = Math.max(f.invulnTimer, 0.42); // Minato 3-Blink Flying Raijin!
+        }
       } else if (bid === 'mainecoon') {
         if (!isSlide) { f.vx = f.facing * 520; f.superArmorTimer = 0.5; }
       } else if (bid === 'ragdoll') {
@@ -3420,13 +3477,9 @@ export class DuelEngine {
         else { f.vx = f.facing * 660; f.stateTimer = 0.66; f.liquidTimer = Math.max(f.liquidTimer, 0.75); } // S-curve rainbow drift!
       } else if (bid === 'blackcat') {
         if (isSlide) {
-          const behindX = Math.max(this.arenaXMin + 24, Math.min(this.arenaXMax - 24, foe.x - foe.facing * 82));
-          this.spawnSmoke(f.x, f.z - 22, 6);
-          f.x = behindX;
-          f.z = foe.z;
-          f.facing = foe.x >= f.x ? 1 : -1;
-          f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.52);
-          f.invulnTimer = 0.28;
+          // Pure manual directional long-range shadow flash (handled in runSkill2Logic via blinkFighter!)
+          f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.6);
+          f.invulnTimer = Math.max(f.invulnTimer, 0.3);
         } else {
           f.vx = -f.facing * 140;
           f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.65);
@@ -3437,11 +3490,11 @@ export class DuelEngine {
       } else if (bid === 'bengal') {
         if (isSlide) { f.vx = f.facing * 580; f.stateTimer = 0.54; }
         else {
-          // High aerial Predator Leap tracking onto foe's head!
+          // Huge manual directional 380px aerial predator leap (ZERO auto-aim!)
           f.stateTimer = 0.62;
-          f.vy = 510;
-          f.vx = Math.max(-680, Math.min(680, (foe.x - f.x) * 2.1));
-          f.vz = Math.max(-320, Math.min(320, (foe.z - f.z) * 1.9));
+          f.vy = 520;
+          f.vx = f.facing * 660;
+          f.vz = f.lastMoveZ * 260;
           f.invulnTimer = Math.max(f.invulnTimer, 0.28);
         }
       }
@@ -3768,6 +3821,68 @@ export class DuelEngine {
     });
   }
 
+  /**
+   * True Minato-style (波风水门) Flying Raijin long-range directional blink:
+   * Leaves an afterimage at origin, draws a bright flash streak across the blink path,
+   * and optionally slashes any enemy positioned along the actual traversed line!
+   */
+  private blinkFighter(
+    f: Fighter,
+    dx: number,
+    dz: number,
+    color: string,
+    slashEnemy?: Fighter,
+    hitOpts?: Parameters<DuelEngine['applyHit']>[2],
+  ): { oldX: number; oldZ: number; newX: number; newZ: number } {
+    const oldX = f.x;
+    const oldZ = f.z;
+    const newX = Math.max(this.arenaXMin + 18, Math.min(this.arenaXMax - 18, oldX + dx));
+    const newZ = Math.max(this.arenaZMin + 8, Math.min(this.arenaZMax - 8, oldZ + dz));
+    const segLen = Math.hypot(newX - oldX, newZ - oldZ);
+
+    this.vfxList.push({
+      kind: 'afterimage',
+      x: oldX,
+      y: oldZ - f.y,
+      facing: f.facing,
+      color,
+      life: 0.34,
+      maxLife: 0.34,
+      appearance: f.loadout.appearance,
+    });
+    this.vfxList.push({
+      kind: 'raijin_flash',
+      x: (oldX + newX) * 0.5,
+      y: (oldZ + newZ) * 0.5 - 30,
+      facing: dx >= 0 ? 1 : -1,
+      color,
+      life: 0.3,
+      maxLife: 0.3,
+      angle: Math.atan2(newZ - oldZ, newX - oldX),
+      len: Math.max(80, segLen),
+    });
+    this.spawnRing(newX, newZ - 16, color, 115);
+
+    f.x = newX;
+    f.z = newZ;
+    f.invulnTimer = Math.max(f.invulnTimer, 0.16);
+
+    if (slashEnemy && hitOpts && slashEnemy.invulnTimer <= 0) {
+      const vx = newX - oldX;
+      const vz = newZ - oldZ;
+      const lenSq = vx * vx + vz * vz;
+      const t = lenSq > 1 ? Math.max(-0.15, Math.min(1.15, ((slashEnemy.x - oldX) * vx + (slashEnemy.z - oldZ) * vz) / lenSq)) : 0;
+      const cx = oldX + t * vx;
+      const cz = oldZ + t * vz;
+      const distToSeg = Math.hypot(slashEnemy.x - cx, (slashEnemy.z - cz) * 1.15);
+      if (distToSeg < 118) {
+        this.spawnSlashArc(slashEnemy.x, slashEnemy.z - 34, f.facing, color);
+        this.applyHit(f, slashEnemy, hitOpts);
+      }
+    }
+    return { oldX, oldZ, newX, newZ };
+  }
+
   private runSkill1Logic(f: Fighter, foe: Fighter, dx: number, dz: number, dt: number, isSlide: boolean): void {
     const id = f.breed.id;
     if (id === 'orange') {
@@ -3826,65 +3941,117 @@ export class DuelEngine {
       }
     } else if (id === 'cow') {
       if (isSlide) {
-        // 滑普攻：⚡ 双球形高压追踪闪电!
-        if (!f.actionHitDone && f.animPhase > 0.22) {
+        // 滑普攻：⚡ 飞雷神·折返闪回 (掷出直线电球同时向后瞬闪240px原地落雷!)
+        if (!f.actionHitDone && f.animPhase > 0.2) {
           f.actionHitDone = true;
           sound.thunderCrack();
           const grp = this.nextId++;
-          [-95, 95].forEach((vz) => {
-            this.projectiles.push({
-              id: this.nextId++,
-              owner: f.id,
-              kind: 'ball_lightning',
-              x: f.x + f.facing * 48,
-              y: 36,
-              z: f.z,
-              vx: f.facing * 450,
-              vy: 0,
-              vz,
-              radius: 44,
-              damage: 100,
-              stun: 0.75,
-              knockX: f.facing * 155,
-              launchY: 320,
-              life: 1.85,
-              grantsBean: true,
-              castGroupId: grp,
-              color: '#38BDF8',
-              rot: 0,
-            });
-          });
-        }
-      } else if (!f.actionHitDone && f.animPhase > 0.2) {
-        // 技1：⚡ 九天狂雷天劈 (全屏唯一追踪三连天雷!)
-        f.actionHitDone = true;
-        sound.thunderCrack();
-        const grp = this.nextId++;
-        [0.08, 0.3, 0.52].forEach((dly, idx) => {
+          const oldX = f.x;
+          const oldZ = f.z;
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
-            kind: 'sky_thunder',
-            x: foe.x + (idx === 0 ? 0 : (Math.random() - 0.5) * 44),
-            y: 180,
-            z: foe.z,
-            vx: 0,
+            kind: 'ball_lightning',
+            x: f.x + f.facing * 42,
+            y: 36,
+            z: f.z,
+            vx: f.facing * 720,
             vy: 0,
             vz: 0,
-            radius: 135,
-            damage: idx === 2 ? 80 : 58,
-            stun: idx === 2 ? 0.92 : 0.62,
-            knockX: f.facing * 95,
-            launchY: idx === 2 ? 420 : 140,
-            life: dly + 0.34,
-            delay: dly,
+            radius: 44,
+            damage: 112,
+            stun: 0.76,
+            knockX: f.facing * 150,
+            launchY: 320,
+            life: 1.5,
             grantsBean: true,
             castGroupId: grp,
             color: '#38BDF8',
             rot: 0,
           });
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'sky_thunder',
+            x: oldX,
+            y: 180,
+            z: oldZ,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            radius: 135,
+            damage: 88,
+            stun: 0.82,
+            knockX: f.facing * 110,
+            launchY: 380,
+            life: 0.52,
+            delay: 0.16,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#FACC15',
+            rot: 0,
+          });
+          this.blinkFighter(f, -f.facing * 240, f.lastMoveZ * 85, '#FACC15');
+          this.spawnFloat(f.x, f.z - 125, '⚡ 飞雷神·折返闪回!', '#FACC15', 18, true);
+        }
+      } else if (!f.actionHitDone && f.animPhase > 0.18) {
+        // 技1：⚡ 飞雷神·雷光苦无 (水门式360px纯手动方向超长距瞬闪斩 + 直线雷光苦无!)
+        f.actionHitDone = true;
+        sound.thunderCrack();
+        const grp = this.nextId++;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'wind_claw',
+          x: f.x + f.facing * 42,
+          y: 34,
+          z: f.z,
+          vx: f.facing * 920,
+          vy: 0,
+          vz: 0,
+          radius: 46,
+          damage: 72,
+          stun: 0.65,
+          knockX: f.facing * 140,
+          launchY: 260,
+          life: 0.9,
+          grantsBean: true,
+          castGroupId: grp,
+          color: '#FACC15',
+          rot: 0,
         });
-        this.spawnFloat(foe.x, foe.z - 140, '⚡ 九天三连狂雷劈顶!!', '#38BDF8', 18, true);
+        const blk = this.blinkFighter(f, f.facing * 360, f.lastMoveZ * 110, '#FACC15', foe, {
+          damage: 172,
+          knockX: f.facing * 165,
+          launchY: 420,
+          stun: 0.82,
+          heavy: true,
+          isSkill: true,
+          castGroupId: grp,
+          tag: '⚡ 飞雷神·雷光苦无瞬闪!',
+        });
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'sky_thunder',
+          x: blk.newX,
+          y: 180,
+          z: blk.newZ,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          radius: 145,
+          damage: 68,
+          stun: 0.72,
+          knockX: f.facing * 110,
+          launchY: 340,
+          life: 0.48,
+          delay: 0.14,
+          grantsBean: true,
+          castGroupId: grp,
+          color: '#FACC15',
+          rot: 0,
+        });
       }
     } else if (id === 'mainecoon') {
       if (isSlide) {
@@ -3940,34 +4107,36 @@ export class DuelEngine {
       }
     } else if (id === 'ragdoll') {
       if (isSlide) {
-        // 滑普攻：🌊 高压水柱速射!
-        if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 滑普攻：🌊 凌波水闪炮 (260px 灵动水闪位移 + 直线高压水柱!)
+        if (!f.actionHitDone && f.animPhase > 0.2) {
           f.actionHitDone = true;
           sound.waterBlast();
+          this.blinkFighter(f, f.facing * 260, f.lastMoveZ * 85, '#38BDF8');
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
             kind: 'water_beam',
-            x: f.x + f.facing * 56,
+            x: f.x + f.facing * 42,
             y: 36,
             z: f.z,
-            vx: f.facing * 880,
+            vx: f.facing * 920,
             vy: 0,
             vz: 0,
             radius: 56,
-            damage: 178,
+            damage: 205,
             stun: 0.85,
-            knockX: f.facing * 260,
+            knockX: f.facing * 255,
             launchY: 380,
-            life: 1.15,
+            life: 1.05,
             grantsBean: true,
             castGroupId: this.nextId++,
             color: '#0284C7',
             rot: 0,
           });
+          this.spawnFloat(f.x, f.z - 125, '🌊 凌波水闪炮!', '#38BDF8', 18, true);
         }
       } else if (!f.actionHitDone && f.animPhase > 0.22) {
-        // 技1：🫧 追踪水牢大泡泡 (柔和浮空0.78s，可随时交替身脱身!)
+        // 技1：🫧 碧波水牢泡泡 (纯手动直线吹出，非追踪，柔和浮空0.78s可替身!)
         f.actionHitDone = true;
         sound.waterBlast();
         this.projectiles.push({
@@ -3977,15 +4146,15 @@ export class DuelEngine {
           x: f.x + f.facing * 58,
           y: 36,
           z: f.z,
-          vx: f.facing * 365,
+          vx: f.facing * 660,
           vy: 0,
-          vz: 0,
-          radius: 46,
-          damage: 142,
+          vz: f.lastMoveZ * 140,
+          radius: 68,
+          damage: 190,
           stun: 0.78,
           knockX: f.facing * 95,
           launchY: 320,
-          life: 1.9,
+          life: 1.45,
           isGrab: true,
           grabKind: 'water_bubble',
           grantsBean: true,
@@ -3993,7 +4162,7 @@ export class DuelEngine {
           color: '#38BDF8',
           rot: 0,
         });
-        this.spawnFloat(f.x + f.facing * 80, f.z - 125, '🫧 追踪水牢泡泡出击!!', '#38BDF8', 18, true);
+        this.spawnFloat(f.x + f.facing * 80, f.z - 125, '🫧 碧波水牢泡泡出击!', '#38BDF8', 18, true);
       }
     } else if (id === 'tabby') {
       if (isSlide) {
@@ -4270,61 +4439,75 @@ export class DuelEngine {
       }
     } else if (id === 'blackcat') {
       if (isSlide) {
-        // 滑普攻：🔮 三团幽冥追踪鬼火!
-        if (!f.actionHitDone && f.animPhase > 0.22) {
+        // 滑普攻：🔮 幽冥三路鬼火扇 (固定扇形非追踪 + 向后隐身瞬闪180px!)
+        if (!f.actionHitDone && f.animPhase > 0.2) {
           f.actionHitDone = true;
           sound.glitch();
           const grp = this.nextId++;
-          [-125, 0, 125].forEach((vz) => {
+          [-135, 0, 135].forEach((vz) => {
             this.projectiles.push({
               id: this.nextId++,
               owner: f.id,
               kind: 'ghost_fire',
-              x: f.x + f.facing * 44,
+              x: f.x + f.facing * 42,
               y: 38,
               z: f.z,
-              vx: f.facing * 470,
+              vx: f.facing * 600,
               vy: 0,
               vz,
-              radius: 40,
-              damage: 72,
-              stun: 0.62,
+              radius: 42,
+              damage: 78,
+              stun: 0.65,
               knockX: f.facing * 135,
               launchY: 260,
-              life: 1.8,
+              life: 1.35,
               grantsBean: true,
               castGroupId: grp,
               color: '#10B981',
               rot: 0,
             });
           });
+          this.blinkFighter(f, -f.facing * 180, f.lastMoveZ * 80, '#10B981');
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.2) {
-        // 技1：👻 暗影诱爆分身术 (唯一隐身留下狂奔自爆分身!)
+      } else if (!f.actionHitDone && f.animPhase > 0.18) {
+        // 技1：👻 暗影飞雷神·瞬身斩 (原地留直线冲锋自爆分身，本体360px手动方向瞬闪!)
         f.actionHitDone = true;
         sound.substitute();
+        const oldX = f.x;
+        const oldZ = f.z;
+        const grp = this.nextId++;
         this.projectiles.push({
           id: this.nextId++,
           owner: f.id,
           kind: 'shadow_clone',
-          x: f.x + f.facing * 24,
+          x: oldX + f.facing * 24,
           y: 0,
-          z: f.z,
-          vx: f.facing * 420,
+          z: oldZ,
+          vx: f.facing * 560,
           vy: 0,
           vz: 0,
-          radius: 56,
-          damage: 175,
-          stun: 0.88,
-          knockX: f.facing * 185,
-          launchY: 460,
-          life: 1.35,
+          radius: 58,
+          damage: 132,
+          stun: 0.85,
+          knockX: f.facing * 175,
+          launchY: 420,
+          life: 1.1,
           grantsBean: true,
-          castGroupId: this.nextId++,
+          castGroupId: grp,
           color: '#10B981',
           rot: 0,
         });
-        this.spawnFloat(f.x, f.z - 125, '👻 关灯隐身·暗影分身出击自爆!!', '#10B981', 18, true);
+        this.blinkFighter(f, f.facing * 360, f.lastMoveZ * 115, '#10B981', foe, {
+          damage: 112,
+          knockX: f.facing * 120,
+          launchY: 360,
+          stun: 0.78,
+          heavy: true,
+          isSkill: true,
+          castGroupId: grp,
+          tag: '👻 暗影飞雷神·瞬身斩!',
+        });
+        this.spawnFloat(f.x, f.z - 125, '👻 暗影飞雷神·分身冲锋!', '#10B981', 18, true);
       }
     } else if (id === 'british') {
       if (isSlide) {
@@ -4525,35 +4708,31 @@ export class DuelEngine {
           });
         }
       } else {
-        // 技2：⚡ 雷神Z字三段瞬闪斩 (全游唯一 3 次绕敌瞬移穿刺连斩!)
+        // 技2：⚡ 飞雷神·螺旋三段闪 (波风水门式 3 段超长距灵活折线瞬闪，总位移超 500px，无索敌!)
         f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0 && Math.abs(foe.x - f.x) < 380) {
-          f.actionTickTimer = 0.19;
-          const isLast = f.stateTimer < 0.22;
-          const side = f.x <= foe.x ? 1 : -1;
-          const targetX = Math.max(this.arenaXMin + 24, Math.min(this.arenaXMax - 24, foe.x + side * 86));
-          this.vfxList.push({
-            kind: 'zoomies_slashes',
-            x: (f.x + targetX) * 0.5,
-            y: foe.z - 36,
-            facing: side as 1 | -1,
-            color: '#38BDF8',
-            life: 0.3,
-            maxLife: 0.3,
-            angle: side * (isLast ? -0.45 : 0.35),
-          });
-          f.x = targetX;
-          f.z = foe.z;
-          f.facing = foe.x >= f.x ? 1 : -1;
+        if (f.actionTickTimer <= 0 && f.stateTimer > 0.06) {
+          f.actionTickTimer = 0.17;
+          const stepIdx = f.comboStage;
+          f.comboStage += 1;
+          const isLast = stepIdx >= 2;
+          const dxStep = f.facing * (isLast ? 175 : 195);
+          const dzStep =
+            Math.abs(f.lastMoveZ) > 0.15
+              ? f.lastMoveZ * (isLast ? 75 : 95)
+              : stepIdx === 0
+                ? -65
+                : stepIdx === 1
+                  ? 110
+                  : -45;
           sound.thunderCrack();
-          this.applyHit(f, foe, {
-            damage: isLast ? 76 : 52,
-            knockX: f.facing * (isLast ? 210 : 60),
-            launchY: isLast ? 470 : 210,
-            stun: isLast ? 0.82 : 0.55,
+          this.blinkFighter(f, dxStep, dzStep, isLast ? '#FACC15' : '#38BDF8', foe, {
+            damage: isLast ? 102 : 70,
+            knockX: f.facing * (isLast ? 190 : 185),
+            launchY: isLast ? 450 : 210,
+            stun: isLast ? 0.82 : 0.62,
             heavy: isLast,
             isSkill: true,
-            tag: isLast ? '⚡ 雷神Z字三段瞬闪终结!!' : undefined,
+            tag: isLast ? '⚡ 飞雷神·螺旋三段闪终结!' : undefined,
           });
         }
       }
@@ -4635,12 +4814,12 @@ export class DuelEngine {
             vx: f.facing * 560,
             vy: 0,
             vz: 0,
-            radius: 145,
-            damage: 66,
+            radius: 175,
+            damage: 106,
             stun: 0.72,
             knockX: f.facing * 200,
             launchY: 360,
-            life: 0.85,
+            life: 1.0,
             tickTimer: 0.04,
             grantsBean: true,
             castGroupId: this.nextId++,
@@ -4706,34 +4885,46 @@ export class DuelEngine {
             });
           }
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.26) {
-        // 技2：⚱ 圣甲虫法老石棺 (全游唯一天降黄金封印石棺!)
+      } else if (!f.actionHitDone && f.animPhase > 0.2) {
+        // 技2：⚱ 流沙瞬步·法老石棺 (水门式金色流沙闪现320px，落点前方95px砸落石棺，无索敌!)
         f.actionHitDone = true;
+        sound.dash();
+        const grp = this.nextId++;
+        this.blinkFighter(f, f.facing * 320, f.lastMoveZ * 105, '#FACC15', foe, {
+          damage: 72,
+          knockX: f.facing * 120,
+          launchY: 160,
+          stun: 0.65,
+          heavy: false,
+          isSkill: true,
+          castGroupId: grp,
+        });
+        const cx = Math.max(this.arenaXMin + 35, Math.min(this.arenaXMax - 35, f.x + f.facing * 45));
         this.projectiles.push({
           id: this.nextId++,
           owner: f.id,
           kind: 'pharaoh_coffin',
-          x: foe.x,
+          x: cx,
           y: 150,
-          z: foe.z,
+          z: f.z,
           vx: 0,
           vy: 0,
           vz: 0,
-          radius: 152,
-          damage: 155,
+          radius: 175,
+          damage: 140,
           stun: 0.72,
           knockX: f.facing * 90,
           launchY: 320,
-          life: 1.0,
-          delay: 0.48,
+          life: 0.84,
+          delay: 0.28,
           isGrab: true,
           grabKind: 'pharaoh_coffin',
           grantsBean: true,
-          castGroupId: this.nextId++,
+          castGroupId: grp,
           color: '#EAB308',
           rot: 0,
         });
-        this.spawnFloat(foe.x, foe.z - 138, '⚱ 法老石棺【破霸体封印】锁定!', '#EAB308', 18, true);
+        this.spawnFloat(cx, f.z - 138, '⚱ 流沙瞬步·法老石棺落印!', '#EAB308', 18, true);
       }
     } else if (id === 'calico') {
       if (isSlide) {
@@ -4882,23 +5073,20 @@ export class DuelEngine {
       }
     } else if (id === 'blackcat') {
       if (isSlide) {
-        // 滑普攻：🌑 暗影瞬闪背刺 (非抓取！隐身闪现十字暴击斩)
-        if (!f.actionHitDone && f.animPhase > 0.22) {
+        // 滑普攻：🌑 暗影长距穿刺闪 (纯手动方向380px无敌瞬闪回身十字斩，无索敌!)
+        if (!f.actionHitDone && f.animPhase > 0.2) {
           f.actionHitDone = true;
-          this.spawnSlashArc(foe.x, foe.z - 38, f.facing, '#10B981');
-          this.spawnSlashArc(foe.x, foe.z - 38, (f.facing * -1) as 1 | -1, '#A855F7');
-          this.spawnRing(foe.x, foe.z - 22, '#10B981', 180);
-          if (Math.abs(foe.x - f.x) < 210 && dz < 105) {
-            this.applyHit(f, foe, {
-              damage: 168,
-              knockX: f.facing * 210,
-              launchY: 430,
-              stun: 0.78,
-              heavy: true,
-              isSkill: true,
-              tag: '🌑 暗影瞬闪十字背刺!',
-            });
-          }
+          sound.swipe(1.4);
+          this.blinkFighter(f, f.facing * 380, f.lastMoveZ * 110, '#A855F7', foe, {
+            damage: 168,
+            knockX: f.facing * 190,
+            launchY: 430,
+            stun: 0.8,
+            heavy: true,
+            isSkill: true,
+            tag: '🌑 暗影长距穿刺闪!',
+          });
+          f.facing = (f.facing * -1) as 1 | -1;
         }
       } else if (!f.actionHitDone && f.animPhase > 0.24) {
         // 技2：🕳 持续吞噬引力黑洞 (全游唯一 1.4s 持久多段强吸黑洞!)
@@ -5022,86 +5210,255 @@ export class DuelEngine {
     }
   }
 
-  private runComboSkillLogic(f: Fighter, foe: Fighter, _dx: number, dz: number, dt: number): void {
-    // 🔥 技能划技能 联动组合技 (All 12 Cats! Elemental spectacle + High Burst ~280-320 dmg + Armor Break + +1.5 Bean!)
+  private runComboSkillLogic(f: Fighter, foe: Fighter, _dx: number, dz: number, _dt: number): void {
+    // 🔥 V7 融合技重构: 2-Stage High-Burst ZERO-Auto-Aim Directional/Mobility Fusion Attacks!
+    // Reward on first hit: +2.0 Chakra Beans + -1.5s CD on both skills + +25 Stamina!
     const id = f.breed.id;
-    f.actionTickTimer -= dt;
-    if (f.actionTickTimer <= 0) {
-      f.actionTickTimer = 0.16;
-      const isFinal = f.stateTimer < 0.18;
-      this.spawnRing(f.x + f.facing * 70, f.z - 22, isFinal ? '#FACC15' : f.breed.skill1.accent, isFinal ? 280 : 185);
-      if (isFinal) {
-        if (id === 'orange') {
-          sound.fireWhoosh();
-          this.vfxList.push({ kind: 'flame_breath', x: f.x + f.facing * 52, y: f.z - 36, facing: f.facing, color: '#EA580C', life: 0.36, maxLife: 0.36 });
-          [-95, 0, 95].forEach((ox) => {
-            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lava_meteor', x: foe.x + ox, y: 260, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 155, damage: 90, stun: 0.85, knockX: f.facing * 175, launchY: 480, life: 0.72, delay: 0.25, isGrab: true, color: '#EA580C', rot: 0 });
-          });
-        } else if (id === 'cow') {
-          sound.thunderCrack();
-          [-120, -60, 0, 60, 120].forEach((ox, idx) => {
-            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'sky_thunder', x: foe.x + ox, y: 180, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 130, damage: 70, stun: 0.85, knockX: f.facing * 120, launchY: 420, life: 0.55 + idx * 0.08, delay: 0.14 + idx * 0.08, color: '#38BDF8', rot: 0 });
-          });
-        } else if (id === 'mainecoon') {
-          sound.rockSmash();
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boulder_proj', x: f.x + f.facing * 55, y: 44, z: f.z, vx: f.facing * 680, vy: 150, vz: 0, radius: 64, damage: 130, stun: 0.9, knockX: f.facing * 280, launchY: 510, life: 1.3, isGrab: true, color: '#78716C', rot: 0 });
-        } else if (id === 'ragdoll') {
-          sound.waterBlast();
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tsunami_wave', x: f.x + f.facing * 65, y: 10, z: f.z, vx: f.facing * 520, vy: 0, vz: 0, radius: 175, damage: 85, stun: 0.8, knockX: f.facing * 220, launchY: 440, life: 1.35, tickTimer: 0.05, isGrab: true, color: '#0EA5E9', rot: 0 });
-        } else if (id === 'tabby') {
-          sound.windHowl();
-          [-55, 55].forEach((oz) => {
-            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tornado_proj', x: f.x + f.facing * 65, y: 10, z: f.z + oz, vx: f.facing * 400, vy: 0, vz: 0, radius: 140, damage: 70, stun: 0.75, knockX: f.facing * 145, launchY: 450, life: 1.35, tickTimer: 0.05, color: '#10B981', rot: 0 });
-          });
-        } else if (id === 'sphynx') {
-          sound.swordRing();
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'pharaoh_beam', x: f.x + f.facing * 52, y: 36, z: f.z, vx: f.facing * 1020, vy: 0, vz: 0, radius: 68, damage: 145, stun: 1.05, knockX: f.facing * 120, launchY: 240, life: 0.95, isGrab: true, color: '#FACC15', rot: 0 });
-        } else if (id === 'calico') {
-          this.vfxList.push({ kind: 'sakura_vortex', x: f.x, y: f.z - 22, facing: f.facing, color: '#EC4899', life: 0.55, maxLife: 0.55 });
-          [-160, -80, 0, 80, 160].forEach((vz) => {
-            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lucky_coin', x: f.x + f.facing * 45, y: 34, z: f.z, vx: f.facing * 700, vy: 0, vz, radius: 42, damage: 55, stun: 0.58, knockX: f.facing * 170, launchY: 240, life: 1.25, color: '#FACC15', rot: 0 });
-          });
-        } else if (id === 'siamese') {
-          sound.freezeDingDong();
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'ice_wall', x: foe.x, y: 120, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 175, damage: 135, stun: 1.25, knockX: f.facing * 120, launchY: 420, life: 0.75, delay: 0.2, isGrab: true, color: '#38BDF8', rot: 0 });
-        } else if (id === 'munchkin') {
-          sound.duckQuack();
-          [-90, 0, 90].forEach((ox, idx) => {
-            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'star_meteor', x: foe.x + ox, y: 260, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 140, damage: 85, stun: 0.75, knockX: f.facing * 150, launchY: 450, life: 0.65 + idx * 0.1, delay: 0.2 + idx * 0.1, color: '#F472B6', rot: 0 });
-          });
-        } else if (id === 'blackcat') {
-          sound.glitch();
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'black_hole', x: foe.x, y: 120, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 205, damage: 155, stun: 0.95, knockX: f.facing * 165, launchY: 490, life: 0.95, delay: 0.38, isGrab: true, color: '#7C3AED', rot: 0 });
-        } else if (id === 'british') {
-          const heal = 180;
-          f.hp = Math.min(f.maxHp, f.hp + heal);
-          sound.swordRing();
-          this.spawnFloat(f.x, f.z - 125, `🎩 皇家组合技回血 +${heal}HP!`, '#4ADE80', 18, true);
-          [-110, -55, 0, 55, 110].forEach((ox, idx) => {
-            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'royal_sword', x: foe.x + ox, y: 240, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 125, damage: 72, stun: 0.85, knockX: f.facing * 110, launchY: 420, life: 0.75 + idx * 0.06, delay: 0.25 + idx * 0.06, isGrab: true, color: '#FACC15', rot: 0 });
-          });
-        } else if (id === 'bengal') {
-          sound.windHowl();
-          this.vfxList.push({ kind: 'vine_whip', x: f.x + f.facing * 44, y: f.z - 22, facing: f.facing, color: '#16A34A', life: 0.5, maxLife: 0.5 });
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'venom_flower', x: foe.x, y: 120, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 185, damage: 145, stun: 0.95, knockX: f.facing * 150, launchY: 480, life: 0.82, delay: 0.26, isGrab: true, color: '#16A34A', rot: 0 });
-        }
-      }
-      if (Math.abs(foe.x - f.x) < 305 && dz < 130) {
-        if (!f.skillChakraGranted) {
-          f.skillChakraGranted = true;
-          f.chakra = Math.min(MAX_CHAKRA, f.chakra + 1.5);
-          this.statsOf(f.id).beansFarmed += 1;
-          this.spawnFloat(f.x, f.z - 138, '🔥 组合技命中 +1.5豆!!', '#FEF08A', 19, true);
-        }
-        this.applyHit(f, foe, {
-          damage: isFinal ? 132 : 66,
-          knockX: f.facing * (isFinal ? 255 : 95),
-          launchY: isFinal ? 520 : 210,
-          stun: isFinal ? 0.88 : 0.52,
-          heavy: isFinal,
-          isGrab: isFinal,
-          tag: isFinal ? `🔥 ${f.breed.comboSkillName}!!` : undefined,
+    const grantFusionBonus = () => {
+      if (f.skillChakraGranted) return;
+      f.skillChakraGranted = true;
+      f.chakra = Math.min(MAX_CHAKRA, f.chakra + 2.0);
+      f.cdSkill1 = Math.max(0, f.cdSkill1 - 1.5);
+      f.cdSkill2 = Math.max(0, f.cdSkill2 - 1.5);
+      f.stamina = Math.min(f.maxStamina, f.stamina + 25);
+      this.statsOf(f.id).beansFarmed += 2;
+      this.spawnFloat(f.x, f.z - 142, '🔥 融合技命中! +2豆 CD-1.5s!', '#FEF08A', 20, true);
+    };
+
+    // Stage 1: Immediate startup burst + directional carry/blink!
+    if (f.comboStage === 0) {
+      f.comboStage = 1;
+      f.actionTickTimer = 0.24;
+      this.addTrauma(0.45);
+      this.spawnRing(f.x + f.facing * 70, f.z - 22, f.breed.skill1.accent, 210);
+      const hpBefore = foe.hp;
+      if (id === 'cow') {
+        sound.thunderCrack();
+        this.blinkFighter(f, f.facing * 230, f.lastMoveZ * 85, '#FACC15', foe, {
+          damage: 118,
+          knockX: f.facing * 120,
+          launchY: 320,
+          stun: 0.72,
+          heavy: true,
+          tag: '⚡ 飞雷神·麒麟一闪!',
         });
+        if (foe.hp < hpBefore) grantFusionBonus();
+      } else if (id === 'blackcat') {
+        sound.substitute();
+        const ox = f.x;
+        const oz = f.z;
+        [-42, 42].forEach((off) => {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'shadow_clone',
+            x: ox + f.facing * 26,
+            y: 0,
+            z: Math.max(this.arenaZMin + 10, Math.min(this.arenaZMax - 10, oz + off)),
+            vx: f.facing * 620,
+            vy: 0,
+            vz: 0,
+            radius: 58,
+            damage: 72,
+            stun: 0.78,
+            knockX: f.facing * 150,
+            launchY: 380,
+            life: 1.05,
+            grantsBean: false,
+            color: '#10B981',
+            rot: 0,
+          });
+        });
+        this.blinkFighter(f, f.facing * 180, f.lastMoveZ * 75, '#10B981', foe, {
+          damage: 110,
+          knockX: f.facing * 120,
+          launchY: 300,
+          stun: 0.7,
+          heavy: true,
+        });
+        if (foe.hp < hpBefore) grantFusionBonus();
+      } else if (id === 'sphynx') {
+        sound.dash();
+        this.blinkFighter(f, f.facing * 280, f.lastMoveZ * 95, '#FACC15', foe, {
+          damage: 120,
+          knockX: f.facing * 130,
+          launchY: 310,
+          stun: 0.72,
+          heavy: true,
+        });
+        if (foe.hp < hpBefore) grantFusionBonus();
+      } else if (id === 'ragdoll') {
+        sound.waterBlast();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'tsunami_wave',
+          x: f.x + f.facing * 45,
+          y: 0,
+          z: f.z,
+          vx: f.facing * 600,
+          vy: 0,
+          vz: 0,
+          radius: 165,
+          damage: 58,
+          stun: 0.72,
+          knockX: f.facing * 185,
+          launchY: 360,
+          life: 0.78,
+          tickTimer: 0.04,
+          color: '#0EA5E9',
+          rot: 0,
+        });
+        f.vx = f.facing * 560;
+      } else if (id === 'siamese') {
+        sound.freezeDingDong();
+        this.blinkFighter(f, f.facing * 300, f.lastMoveZ * 85, '#38BDF8', foe, {
+          damage: 110,
+          knockX: f.facing * 100,
+          launchY: 260,
+          stun: 0.72,
+          heavy: true,
+        });
+        if (foe.hp < hpBefore) grantFusionBonus();
+      } else if (id === 'orange') {
+        sound.fireWhoosh();
+        this.vfxList.push({ kind: 'flame_breath', x: f.x + f.facing * 52, y: f.z - 36, facing: f.facing, color: '#EA580C', life: 0.34, maxLife: 0.34 });
+      }
+      if (Math.abs(foe.x - f.x) < 285 && dz < 125 && id !== 'cow' && id !== 'blackcat' && id !== 'sphynx' && id !== 'siamese') {
+        this.applyHit(f, foe, {
+          damage: 118,
+          knockX: f.facing * 110,
+          launchY: 260,
+          stun: 0.7,
+          heavy: true,
+        });
+        grantFusionBonus();
+      }
+      return;
+    }
+
+    // Stage 2: High-Burst Signature Directional Finisher (ZERO foe.x auto-aim!)
+    if (f.comboStage === 1 && f.stateTimer < 0.34) {
+      f.comboStage = 2;
+      this.addTrauma(0.75);
+      const clampX = (x: number) => Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, x));
+      this.spawnRing(f.x + f.facing * 85, f.z - 22, '#FACC15', 290);
+
+      if (id === 'orange') {
+        sound.fireWhoosh();
+        sound.rockSmash();
+        [110, 230, 350].forEach((off) => {
+          const px = clampX(f.x + f.facing * off);
+          this.vfxList.push({ kind: 'magma_pillar', x: px, y: f.z + 6, facing: f.facing, color: '#DC2626', life: 0.5, maxLife: 0.5 });
+        });
+        [130, 260].forEach((off) => {
+          this.projectiles.push({
+            id: this.nextId++, owner: f.id, kind: 'lava_meteor', x: clampX(f.x + f.facing * off), y: 260, z: f.z, vx: 0, vy: 0, vz: 0, radius: 150, damage: 70, stun: 0.82, knockX: f.facing * 155, launchY: 460, life: 0.65, delay: 0.18, isGrab: true, color: '#EA580C', rot: 0,
+          });
+        });
+      } else if (id === 'cow') {
+        sound.thunderCrack();
+        const b1 = this.blinkFighter(f, f.facing * 180, -65, '#38BDF8', foe, {
+          damage: 78, knockX: f.facing * 110, launchY: 360, stun: 0.7, heavy: true, isSkill: true,
+        });
+        this.blinkFighter(f, f.facing * 180, 105, '#FACC15', foe, {
+          damage: 145, knockX: f.facing * 200, launchY: 500, stun: 0.88, heavy: true, isGrab: true, isSkill: true, tag: '⚡ 飞雷神·麒麟瞬雷阵!!',
+        });
+        [b1.oldX, b1.newX, f.x].forEach((tx, idx) => {
+          this.projectiles.push({
+            id: this.nextId++, owner: f.id, kind: 'sky_thunder', x: clampX(tx), y: 180, z: f.z, vx: 0, vy: 0, vz: 0, radius: 140, damage: 78, stun: 0.82, knockX: f.facing * 120, launchY: 440, life: 0.48 + idx * 0.08, delay: 0.08 + idx * 0.08, color: '#FACC15', rot: 0,
+          });
+        });
+      } else if (id === 'mainecoon') {
+        sound.rockSmash();
+        [80, 155, 230, 305, 380].forEach((off) => {
+          this.vfxList.push({ kind: 'rock_spike', x: clampX(f.x + f.facing * off), y: f.z + 6, facing: f.facing, color: '#78716C', life: 0.48, maxLife: 0.48 });
+        });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boulder_proj', x: f.x + f.facing * 55, y: 44, z: f.z, vx: f.facing * 720, vy: 150, vz: 0, radius: 66, damage: 125, stun: 0.9, knockX: f.facing * 280, launchY: 500, life: 1.25, isGrab: true, color: '#78716C', rot: 0 });
+      } else if (id === 'ragdoll') {
+        sound.waterBlast();
+        [-40, 40].forEach((oz) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'water_beam', x: f.x + f.facing * 50, y: 36, z: f.z + oz, vx: f.facing * 940, vy: 0, vz: 0, radius: 56, damage: 85, stun: 0.8, knockX: f.facing * 220, launchY: 420, life: 1.1, isGrab: true, color: '#0EA5E9', rot: 0 });
+        });
+      } else if (id === 'tabby') {
+        sound.windHowl();
+        [-58, 58].forEach((oz) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tornado_proj', x: f.x + f.facing * 65, y: 10, z: f.z + oz, vx: f.facing * 430, vy: 0, vz: 0, radius: 145, damage: 52, stun: 0.78, knockX: f.facing * 145, launchY: 450, life: 1.35, tickTimer: 0.05, color: '#10B981', rot: 0 });
+        });
+        [-80, 0, 80].forEach((vz) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'wind_claw', x: f.x + f.facing * 48, y: 34, z: f.z, vx: f.facing * 820, vy: 0, vz, radius: 50, damage: 48, stun: 0.65, knockX: f.facing * 150, launchY: 320, life: 1.0, color: '#10B981', rot: 0 });
+        });
+      } else if (id === 'sphynx') {
+        sound.swordRing();
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'pharaoh_beam', x: f.x + f.facing * 48, y: 36, z: f.z, vx: f.facing * 1080, vy: 0, vz: 0, radius: 74, damage: 210, stun: 1.05, knockX: f.facing * 140, launchY: 340, life: 0.85, isGrab: true, color: '#FACC15', rot: 0 });
+      } else if (id === 'calico') {
+        sound.windHowl();
+        [-55, 55].forEach((vz) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boomerang_fan', x: f.x + f.facing * 52, y: 36, z: f.z, vx: f.facing * 720, vy: 0, vz, radius: 54, damage: 68, stun: 0.72, knockX: f.facing * 110, launchY: 360, life: 1.55, returning: false, tickTimer: 0, color: '#EC4899', rot: 0 });
+        });
+        [-160, -80, 0, 80, 160].forEach((vz) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lucky_coin', x: f.x + f.facing * 45, y: 34, z: f.z, vx: f.facing * 720, vy: 0, vz, radius: 42, damage: 42, stun: 0.6, knockX: f.facing * 165, launchY: 260, life: 1.2, color: '#FACC15', rot: 0 });
+        });
+        [100, 220].forEach((off) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'talisman_mine', x: clampX(f.x + f.facing * off), y: 0, z: f.z, vx: 0, vy: 0, vz: 0, radius: 135, damage: 95, stun: 0.84, knockX: f.facing * 175, launchY: 460, life: 5.0, color: '#EF4444', rot: 0 });
+        });
+      } else if (id === 'siamese') {
+        sound.freezeDingDong();
+        this.vfxList.push({ kind: 'frost_nova', x: f.x, y: f.z - 14, facing: f.facing, color: '#38BDF8', life: 0.58, maxLife: 0.58 });
+        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.1) < 330 && foe.invulnTimer <= 0) {
+          foe.frozenTimer = Math.max(foe.frozenTimer, 1.05);
+          this.applyHit(f, foe, { damage: 95, knockX: f.facing * 35, launchY: 120, stun: 1.05, heavy: true, isFreezeCast: true });
+        }
+        [250, 390, 530].forEach((spd) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'coal_bomb', x: f.x + f.facing * 42, y: 48, z: f.z, vx: f.facing * spd, vy: 285, vz: 0, radius: 52, damage: 78, stun: 0.78, knockX: f.facing * 175, launchY: 420, life: 1.45, color: '#0EA5E9', rot: 0 });
+        });
+      } else if (id === 'munchkin') {
+        sound.duckQuack();
+        const midX = f.x;
+        const midZ = f.z;
+        this.blinkFighter(f, f.facing * 240, -60, '#F472B6', foe, {
+          damage: 96, knockX: f.facing * 120, launchY: 360, stun: 0.72, heavy: true,
+        });
+        this.blinkFighter(f, f.facing * 220, 60, '#FACC15', foe, {
+          damage: 118, knockX: f.facing * 165, launchY: 460, stun: 0.85, heavy: true, isGrab: true, tag: '🌈 彩虹星鸭·银河大轰炸!!',
+        });
+        [240, 390].forEach((spd) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'duck_bomb', x: midX + f.facing * 40, y: 52, z: midZ, vx: f.facing * spd, vy: 265, vz: 0, radius: 50, damage: 95, stun: 0.76, knockX: f.facing * 170, launchY: 400, life: 1.9, bouncesLeft: 2, color: '#FACC15', rot: 0 });
+        });
+      } else if (id === 'blackcat') {
+        sound.glitch();
+        this.blinkFighter(f, f.facing * 380, f.lastMoveZ * 110, '#EF4444', foe, {
+          damage: 155, knockX: f.facing * 210, launchY: 500, stun: 0.9, heavy: true, isGrab: true, isSkill: true, tag: '🌑 飞雷神·月食百影杀!!',
+        });
+      } else if (id === 'british') {
+        const heal = 220;
+        f.hp = Math.min(f.maxHp, f.hp + heal);
+        sound.swordRing();
+        this.spawnFloat(f.x, f.z - 125, `🎩 皇家融合技回血 +${heal}HP!`, '#4ADE80', 18, true);
+        [-110, -66, -22, 22, 66, 110].forEach((oz) => {
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'orbit_sword', x: f.x + f.facing * 52, y: 36, z: f.z + oz, vx: f.facing * 920, vy: 0, vz: 0, radius: 42, damage: 42, stun: 0.65, knockX: f.facing * 165, launchY: 320, life: 1.15, orbitTimer: 0, color: '#FACC15', rot: f.facing > 0 ? 0 : Math.PI });
+        });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tea_stream', x: f.x + f.facing * 52, y: 34, z: f.z, vx: f.facing * 820, vy: 0, vz: 0, radius: 58, damage: 110, stun: 0.85, knockX: f.facing * 265, launchY: 380, life: 1.0, color: '#D97706', rot: 0 });
+      } else if (id === 'bengal') {
+        sound.windHowl();
+        this.blinkFighter(f, f.facing * 340, f.lastMoveZ * 95, '#16A34A', foe, {
+          damage: 115, knockX: f.facing * 140, launchY: 360, stun: 0.78, heavy: true, isSkill: true,
+        });
+        this.vfxList.push({ kind: 'vine_whip', x: f.x + f.facing * 44, y: f.z - 22, facing: f.facing, color: '#16A34A', life: 0.52, maxLife: 0.52 });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'venom_swamp', x: clampX(f.x + f.facing * 165), y: 0, z: f.z, vx: 0, vy: 0, vz: 0, radius: 165, damage: 38, stun: 0.6, knockX: 0, launchY: 220, life: 4.0, tickTimer: 0.05, color: '#16A34A', rot: 0 });
+      }
+
+      if (Math.abs(foe.x - f.x) < 325 && dz < 135 && id !== 'cow' && id !== 'blackcat' && id !== 'munchkin') {
+        this.applyHit(f, foe, {
+          damage: id === 'orange' ? 155 : 115,
+          knockX: f.facing * 230,
+          launchY: 500,
+          stun: 0.88,
+          heavy: true,
+          isGrab: true,
+          tag: `🔥 ${f.breed.comboSkillName}!!`,
+        });
+        grantFusionBonus();
       }
     }
   }
@@ -5736,6 +6093,11 @@ export class DuelEngine {
 
     let dmg = Math.round(opts.damage * atkMult * defMult);
 
+    // Slightly tune down skill & fusion combo damage (-18%) so matches breathe and 7s PA loops shine!
+    if ((opts.isSkill || attacker.actionKind === 'combo_skill') && !opts.isUlt && !opts.isPA) {
+      dmg = Math.round(dmg * 0.82);
+    }
+
     // Orange cat overclock guaranteed crit OR Winter Snow 22% Frost Crit BUFF!
     let isCrit = false;
     let frostCrit = false;
@@ -5963,12 +6325,12 @@ export class DuelEngine {
         defender.vx = attacker.facing * 420;
         this.spawnFloat(defender.x, defender.z - 102, '奥义倒地保护!', '#FACC15', 16);
       } else if (
-        (defender.comboTakenDuration >= 10.2 ||
-          defender.comboTakenHits >= 50 ||
-          defender.comboTakenDamage >= defender.maxHp * 0.62) &&
+        (defender.comboTakenDuration >= 7.1 ||
+          defender.comboTakenHits >= 34 ||
+          defender.comboTakenDamage >= defender.maxHp * 0.46) &&
         !opts.isUlt
       ) {
-        // Extended 10-Second Naruto Yellow-Bar Knockdown Protection!
+        // 7-Second Stable Naruto Yellow-Bar Knockdown Protection!
         defender.state = 'knockdown';
         defender.stateTimer = 0.85;
         defender.invulnTimer = 1.3;
@@ -6070,14 +6432,9 @@ export class DuelEngine {
       const foe = p.owner === 1 ? this.p2 : this.p1;
       const attacker = p.owner === 1 ? this.p1 : this.p2;
 
-      // Homing elemental orbs (奶牛球形闪电 / 黑猫幽冥鬼火 / 布偶追踪水牢泡泡)!
-      if (p.kind === 'ball_lightning' || p.kind === 'ghost_fire' || p.kind === 'bubble_homing') {
-        const dx = foe.x - p.x;
-        const dz = foe.z - p.z;
-        const d = Math.hypot(dx, dz) || 1;
-        const spd = p.kind === 'bubble_homing' ? 410 : p.kind === 'ball_lightning' ? 490 : 510;
-        p.vx += ((dx / d) * spd - p.vx) * Math.min(1, dt * (p.kind === 'bubble_homing' ? 3.8 : 4.8));
-        p.vz += ((dz / d) * spd - p.vz) * Math.min(1, dt * 5.0);
+      // Straight-line elemental orbs (ZERO auto-aim/homing! Gentle bobbing on water bubble)
+      if (p.kind === 'bubble_homing') {
+        p.y = 36 + Math.sin(this.time * 8) * 6;
       }
 
       // 1. 三花 技1: Boomerang Folding Fan (flies out, decelerates, REVERSES & returns pulling enemy back!)
@@ -6149,7 +6506,7 @@ export class DuelEngine {
         continue;
       }
 
-      // 3. 英短 技1: 4 Orbiting Royal Knight Swords (orbit owner, then launch straight at enemy!)
+      // 3. 英短 技1: 4 Orbiting Royal Knight Swords (orbit owner for protection, then fire STRAIGHT along owner.facing!)
       if (p.kind === 'orbit_sword') {
         if ((p.orbitTimer ?? 0) > 0) {
           p.orbitTimer = Math.max(0, (p.orbitTimer ?? 0) - dt);
@@ -6157,31 +6514,39 @@ export class DuelEngine {
           p.x = attacker.x + Math.cos(p.orbitAngle) * 76;
           p.z = attacker.z + Math.sin(p.orbitAngle) * 32;
           p.y = 42 + Math.sin(p.orbitAngle * 2) * 10;
-          p.rot = Math.atan2(foe.z - p.z, foe.x - p.x);
+          p.rot = attacker.facing > 0 ? 0 : Math.PI;
+          // Close-range protective contact hit while orbiting
+          if (Math.hypot(foe.x - p.x, foe.z - p.z) < 52 && foe.invulnTimer <= 0) {
+            this.applyHit(attacker, foe, {
+              damage: p.damage,
+              knockX: attacker.facing * 120,
+              launchY: 280,
+              stun: 0.65,
+              heavy: true,
+              isSkill: true,
+              castGroupId: p.castGroupId,
+              tag: '⚔ 护体圣剑斩!',
+            });
+            this.projectiles.splice(i, 1);
+            continue;
+          }
           if (p.orbitTimer <= 0) {
-            // Launch locked straight onto enemy!
-            const dx = foe.x - p.x;
-            const dz = foe.z - p.z;
-            const d = Math.hypot(dx, dz) || 1;
-            p.vx = (dx / d) * 900;
-            p.vz = (dz / d) * 580;
-            p.rot = Math.atan2(p.vz, p.vx);
+            // Fire strictly straight in attacker.facing direction (ZERO auto-aim!)
+            p.vx = attacker.facing * 920;
+            p.vz = 0;
+            p.rot = attacker.facing > 0 ? 0 : Math.PI;
             sound.swordRing();
           }
           continue;
         }
       }
 
-      // 4. 黑猫 技1: Sprinting Exploding Shadow Cat Clone!
+      // 4. 黑猫 技1: Straight-Charging Exploding Shadow Cat Clone (ZERO homing!)
       if (p.kind === 'shadow_clone') {
-        const dx = foe.x - p.x;
-        const dz = foe.z - p.z;
-        const d = Math.hypot(dx, dz) || 1;
-        p.vx = (dx / d) * 520;
-        p.vz = (dz / d) * 340;
         p.x += p.vx * dt;
         p.z += p.vz * dt;
-        if (d < 78 || p.life <= 0.05) {
+        const d = Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.15);
+        if (d < 82 || p.life <= 0.05) {
           sound.glitch();
           this.spawnRing(p.x, p.z - 22, '#7C3AED', 185);
           this.spawnSmoke(p.x, p.z - 24, 8);
@@ -6245,7 +6610,6 @@ export class DuelEngine {
           p.z += (attacker.z - p.z) * Math.min(1, dt * 6.5);
         } else {
           p.x += p.vx * dt;
-          p.z += (foe.z - p.z) * Math.min(1, dt * 1.4);
         }
         p.rot += dt * 16;
         p.tickTimer = (p.tickTimer ?? 0) - dt;
@@ -6371,11 +6735,6 @@ export class DuelEngine {
         if (p.kind === 'black_hole' && Math.hypot(foe.x - p.x, foe.z - p.z) < 260 && foe.invulnTimer <= 0) {
           foe.x += (p.x - foe.x) * Math.min(1, dt * 4.5);
           foe.z += (p.z - foe.z) * Math.min(1, dt * 4.5);
-        }
-        // Sky thunder slightly tracks enemy right up to strike!
-        if (p.kind === 'sky_thunder' && (p.delay ?? 0) > 0.12) {
-          p.x += (foe.x - p.x) * Math.min(1, dt * 6.5);
-          p.z += (foe.z - p.z) * Math.min(1, dt * 6.5);
         }
         p.delay = Math.max(0, (p.delay ?? 0) - dt);
         if (p.delay === 0) {
@@ -7161,14 +7520,17 @@ export class DuelEngine {
       return out;
     }
 
-    // Naruto 2-Skill + Slide-PA + Fusion Combo Skill + Stable 5A Juggle!
-    if (absDz < 56) {
+    // Naruto 2-Skill + Slide-PA + Fusion Combo Skill + Stable 4A/5A/6A Juggle!
+    const isMobCat =
+      ai.breed.id === 'cow' || ai.breed.id === 'sphynx' || ai.breed.id === 'blackcat' || ai.breed.id === 'bengal';
+    const skRange = isMobCat ? 410 : 290;
+    if (absDz < 50) {
       if (ai.cdSkill1 <= 0 && ai.cdSkill2 <= 0 && absDx < 300 && Math.random() < rate * 0.55 * dt) {
         out.comboSkill = true;
-      } else if (ai.cdSkill2 <= 0 && absDx < 290 && Math.random() < rate * 1.38 * dt) {
+      } else if (ai.cdSkill2 <= 0 && absDx < skRange && Math.random() < rate * 1.38 * dt) {
         if (Math.random() < 0.34) out.skill2Slide = true;
         else out.skill2 = true;
-      } else if (ai.cdSkill1 <= 0 && absDx < 280 && Math.random() < rate * 1.65 * dt) {
+      } else if (ai.cdSkill1 <= 0 && absDx < skRange && Math.random() < rate * 1.65 * dt) {
         if (Math.random() < 0.34) out.skill1Slide = true;
         else out.skill1 = true;
       } else if (absDx < 126 && Math.random() < rate * 5.9 * dt) {
@@ -8891,19 +9253,58 @@ export class DuelEngine {
           ctx.stroke();
         }
       } else if (v.kind === 'combo_flash') {
-        // Blazing Gold-Crimson Fusion Combo Skill Aura!
+        // Upgraded Vivid Multi-Ring Golden-Elemental Speedline Burst for Fusion Combo Skills!
         ctx.translate(v.x, v.y);
-        const r = 38 + progress * 145;
+        const r = 42 + progress * 175;
         ctx.strokeStyle = v.color;
-        ctx.lineWidth = 10 * alpha;
+        ctx.lineWidth = 12 * alpha;
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.strokeStyle = '#FEF08A';
-        ctx.lineWidth = 4 * alpha;
+        ctx.lineWidth = 5 * alpha;
         ctx.beginPath();
-        ctx.arc(0, 0, r * 0.65, 0, Math.PI * 2);
+        ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
         ctx.stroke();
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4 + progress * 0.8;
+          ctx.strokeStyle = k % 2 === 0 ? '#FFFFFF' : '#FACC15';
+          ctx.lineWidth = 4 * alpha;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45);
+          ctx.lineTo(Math.cos(a) * (r + 36), Math.sin(a) * (r + 36));
+          ctx.stroke();
+        }
+      } else if (v.kind === 'raijin_flash') {
+        // Blazing Minato-style Flying Raijin Lightning Flash Streak + Kunai Star Flare!
+        ctx.translate(v.x, v.y);
+        ctx.rotate(v.angle ?? 0);
+        const half = (v.len ?? 240) * 0.5;
+        ctx.strokeStyle = v.color;
+        ctx.lineWidth = 14 * alpha;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-half, 0);
+        ctx.lineTo(half, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 5 * alpha;
+        ctx.beginPath();
+        ctx.moveTo(-half * 0.92, 0);
+        ctx.lineTo(half * 0.92, 0);
+        ctx.stroke();
+        // Glowing star flare at destination tip!
+        ctx.translate(half, 0);
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const rr = k % 2 === 0 ? 22 * alpha : 7 * alpha;
+          const aa = (k * Math.PI) / 4;
+          if (k === 0) ctx.moveTo(Math.cos(aa) * rr, Math.sin(aa) * rr);
+          else ctx.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
       } else if (v.kind === 'scroll_pillar') {
         // Towering Heaven-Piercing Secret Scroll Light Pillar!
         ctx.translate(v.x, v.y);

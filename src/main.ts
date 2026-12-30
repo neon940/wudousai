@@ -171,7 +171,7 @@ const state: AppState = {
   squadP2: initSquadWithDistinctScrolls(2),
   previewAttackTimer: 0,
   previewComboStep: 0,
-  shakeEnabled: true,
+  shakeEnabled: false,
   touchMode: isMobileLike,
   forceLandscape: isMobileLike,
   lanIp: '',
@@ -1368,7 +1368,6 @@ function renderBattle(): void {
             <button id="btn-prac-reset" class="mini-btn">🔄 复位</button>
             <span id="prac-combo-stat" class="prac-stat-pill">连招统计: 0连 · 0伤</span>
           </div>
-          <div id="prac-movelist" class="prac-movelist"></div>
         </div>
       `
           : ''
@@ -1889,15 +1888,12 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
           : snap.practice.lastComboHits;
       statEl.textContent = `连招: ${hits}连 · 总伤 ${dmg}`;
     }
-    const moveEl = document.getElementById('prac-movelist');
-    const moveSig = `${snap.p1.breed.id}_${snap.p1.scroll.id}`;
-    if (moveEl && moveEl.dataset.breedId !== moveSig) {
-      moveEl.dataset.breedId = moveSig;
+    const atkNameEl = document.querySelector('#btn-atk .skill-name') as HTMLElement | null;
+    if (atkNameEl && atkNameEl.dataset.breedId !== snap.p1.breed.id) {
+      atkNameEl.dataset.breedId = snap.p1.breed.id;
       const moves = PA_MOVE_NAMES[snap.p1.breed.id] ?? ['1A', '2A', '3A', '4A', '5A'];
-      moveEl.innerHTML = `<strong>${moves.length}A稳连：</strong>${moves.join('→')} | <strong>滑普攻(K→J/L→J)：</strong>${snap.p1.breed.skill1.slideName ?? ''} / ${snap.p1.breed.skill2.slideName ?? ''} | <strong>🔥技能互滑/K+L组合技：</strong>${snap.p1.breed.comboSkillName}`;
-      const atkNameEl = document.querySelector('#btn-atk .skill-name');
+      atkNameEl.textContent = `稳连${moves.length}A`;
       const atkCdEl = document.querySelector('#btn-atk .skill-cd-label');
-      if (atkNameEl) atkNameEl.textContent = `稳连${moves.length}A`;
       if (atkCdEl) atkCdEl.textContent = `1A~${moves.length}A`;
     }
   }
