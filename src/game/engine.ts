@@ -3084,7 +3084,7 @@ export class DuelEngine {
         vy: 0,
         vz: 0,
         radius: 310,
-        damage: 44,
+        damage: 32,
         stun: 0.65,
         knockX: 0,
         launchY: 360,
@@ -3112,7 +3112,7 @@ export class DuelEngine {
           vy: 0,
           vz: 0,
           radius: 145,
-          damage: idx === 2 ? 95 : 62,
+          damage: idx === 2 ? 68 : 44,
           stun: idx === 2 ? 1.2 : 0.7,
           knockX: f.facing * 75,
           launchY: idx === 2 ? 340 : 120,
@@ -3475,7 +3475,18 @@ export class DuelEngine {
         f.vx = isSlide ? f.facing * 540 : 0;
       } else if (bid === 'munchkin') {
         if (isSlide) { f.vx = f.facing * 440; f.vy = 420; sound.duckQuack(); }
-        else { f.vx = f.facing * 660; f.stateTimer = 0.66; f.liquidTimer = Math.max(f.liquidTimer, 0.75); } // S-curve rainbow drift!
+        else {
+          const zDir =
+            Math.abs(f.lastMoveZ) > 0.15
+              ? Math.sign(f.lastMoveZ)
+              : f.z > (this.arenaZMin + this.arenaZMax) * 0.5
+                ? -1
+                : 1;
+          f.vx = f.facing * 600;
+          f.vz = zDir * 115;
+          f.stateTimer = 0.64;
+          f.liquidTimer = Math.max(f.liquidTimer, 0.72);
+        } // S-curve rainbow drift!
       } else if (bid === 'blackcat') {
         if (isSlide) {
           // Pure manual directional long-range shadow flash (handled in runSkill2Logic via blinkFighter!)
@@ -5038,7 +5049,7 @@ export class DuelEngine {
           this.addTrauma(0.58);
           if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 235) {
             this.applyHit(f, foe, {
-              damage: 185,
+              damage: 162,
               knockX: f.facing * 185,
               launchY: 500,
               stun: 0.85,
@@ -5050,22 +5061,30 @@ export class DuelEngine {
         }
       } else {
         // 技2：🌈 S形彩虹底盘往返漂移 (先冲过去再折返漂移回来撞 2 段!)
-        const isSecondLeg = f.stateTimer < 0.33;
-        if (isSecondLeg && Math.sign(f.vx) === f.facing) {
+        const isSecondLeg = f.stateTimer < 0.32;
+        if (isSecondLeg && f.comboStage === 0) {
+          f.comboStage = 1;
           f.facing = (f.facing * -1) as 1 | -1;
-          f.vx = f.facing * 680;
-          f.actionHitDone = false; // reset hit for return drift!
+          f.vx = f.facing * 590;
+          f.vz = -(Math.sign(f.vz) || -1) * 125;
+          f.actionHitDone = false; // reset ONCE for return drift!
           sound.dash();
+        } else {
+          f.vx = f.facing * (isSecondLeg ? 570 : 590);
         }
-        this.vfxList.push({ kind: 'rainbow_trail', x: f.x - f.facing * 32, y: f.z - 16, facing: f.facing, color: '#FACC15', life: 0.24, maxLife: 0.24 });
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0) {
+          f.actionTickTimer = 0.055;
+          this.vfxList.push({ kind: 'rainbow_trail', x: f.x - f.facing * 32, y: f.z - 16, facing: f.facing, color: '#FACC15', life: 0.24, maxLife: 0.24 });
+        }
         if (!f.actionHitDone && Math.abs(foe.x - f.x) < 155 && dz < 102) {
           f.actionHitDone = true;
           this.spawnRing(foe.x, foe.z - 12, isSecondLeg ? '#EC4899' : '#38BDF8', 180);
           this.applyHit(f, foe, {
-            damage: isSecondLeg ? 105 : 88,
-            knockX: f.facing * 165,
-            launchY: isSecondLeg ? 470 : 280,
-            stun: 0.78,
+            damage: isSecondLeg ? 76 : 64,
+            knockX: f.facing * (isSecondLeg ? 155 : 120),
+            launchY: isSecondLeg ? 410 : 230,
+            stun: isSecondLeg ? 0.76 : 0.62,
             heavy: true,
             isSkill: true,
             tag: isSecondLeg ? '🌈 彩虹S漂移二段折返撞飞!!' : '🌈 彩虹底盘漂移!!',
@@ -5701,8 +5720,9 @@ export class DuelEngine {
     );
 
     if (kind === 'cucumber_rain') {
-      // Buffed: 5 giant cucumbers raining across wide X/Z!
-      [-185, -92, 0, 92, 185].forEach((ox, idx) => {
+      // Buffed: 5 giant cucumbers raining across wide X/Z (sharedHit prevents multi-hit overlap burst!).
+      const sharedHit = new Set<number>();
+      [-205, -102, 0, 102, 205].forEach((ox, idx) => {
         const cx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, foe.x + ox));
         const cz = Math.max(this.arenaZMin + 15, Math.min(this.arenaZMax - 15, foe.z + (idx % 2 === 0 ? -36 : 36)));
         this.summons.push({
@@ -5719,14 +5739,15 @@ export class DuelEngine {
           state: 'active',
           timer: 0,
           biteTick: 0,
-          hitTargets: new Set(),
+          hitTargets: sharedHit,
         });
       });
       return;
     }
 
     if (kind === 'box_drop') {
-      // Buffed: 5 heavy parcel boxes carpet-bombing wide area + 2.2s stun!
+      // Buffed: 5 heavy parcel boxes carpet-bombing wide area (sharedHit prevents 5x overlap burst!)
+      const sharedHit = new Set<number>();
       [-180, -90, 0, 90, 180].forEach((ox, idx) => {
         const bx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, foe.x + ox));
         const bz = Math.max(this.arenaZMin + 15, Math.min(this.arenaZMax - 15, foe.z + (idx % 2 === 0 ? -32 : 32)));
@@ -5744,7 +5765,7 @@ export class DuelEngine {
           state: 'active',
           timer: 0,
           biteTick: 0,
-          hitTargets: new Set(),
+          hitTargets: sharedHit,
         });
       });
       return;
@@ -6097,11 +6118,11 @@ export class DuelEngine {
 
     let dmg = Math.round(opts.damage * atkMult * defMult);
 
-    // Global skill & fusion-combo damage nerf (0.62x) + moderate ult trim (0.82x) so rounds have rich neutral & 7s PA pacing!
+    // Global skill & fusion-combo damage nerf (0.45x) + moderate ult trim (0.70x) so rounds have rich neutral & 7s PA pacing!
     if ((opts.isSkill || opts.isComboSkill || attacker.actionKind === 'combo_skill') && !opts.isUlt && !opts.isPA) {
-      dmg = Math.round(dmg * 0.62);
+      dmg = Math.round(dmg * 0.45);
     } else if (opts.isUlt) {
-      dmg = Math.round(dmg * 0.82);
+      dmg = Math.round(dmg * 0.70);
     }
 
     // Orange cat overclock guaranteed crit OR Winter Snow 22% Frost Crit BUFF!
@@ -7036,7 +7057,7 @@ export class DuelEngine {
               this.statsOf(owner.id).summonHits += 1;
               foe.boxTrappedTimer = 3.0;
               this.applyHit(owner, foe, {
-                damage: 175,
+                damage: 125,
                 knockX: 0,
                 launchY: 240,
                 stun: 2.2,
@@ -7069,21 +7090,21 @@ export class DuelEngine {
             sound.cucumberBoing();
             this.spawnRing(s.x, s.z, '#16A34A', 155);
             this.addTrauma(0.5);
-            if (!s.hitTargets.has(foe.id) && Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.2) < 145) {
+            if (!s.hitTargets.has(foe.id) && Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.2) < 128) {
               s.hitTargets.add(foe.id);
               if (foe.dashPerfectWindow > 0) {
                 this.triggerPerfectDodge(foe, '⚡ 极限瞬步躲大黄瓜!! +0.5豆!');
               } else if (foe.invulnTimer <= 0) {
                 this.statsOf(owner.id).summonHits += 1;
-                foe.vulnTimer = Math.max(foe.vulnTimer, 3.8);
                 this.applyHit(owner, foe, {
-                  damage: 185,
+                  damage: 88,
                   knockX: (foe.x >= s.x ? 1 : -1) * 260,
-                  launchY: 660,
-                  stun: 0.95,
+                  launchY: 560,
+                  stun: 0.9,
                   heavy: true,
-                  tag: '🥒 5连超大黄瓜!! 吓飞破防 3.8s!',
+                  tag: '🥒 天降大黄瓜! 吓飞破防 3.2s!',
                 });
+                foe.vulnTimer = Math.max(foe.vulnTimer, 3.2);
               }
             }
             this.hazards.push({
@@ -7093,7 +7114,7 @@ export class DuelEngine {
               y: 0,
               z: s.z,
               vx: 0,
-              life: 4.5,
+              life: 3.8,
               triggered: false,
             });
             s.life = 0;
@@ -9458,10 +9479,12 @@ export class DuelEngine {
       } else if (v.kind === 'rainbow_trail') {
         // Dazzling 5-band Rainbow Skid Trail (曼基康彩虹滑铲!)
         ctx.translate(v.x, v.y);
+        ctx.globalAlpha = alpha * 0.78;
+        const w = 88 * (0.65 + 0.35 * alpha);
         const bands = ['#EF4444', '#F59E0B', '#FACC15', '#22C55E', '#38BDF8'];
         bands.forEach((col, idx) => {
           ctx.fillStyle = col;
-          ctx.fillRect(-55, -24 + idx * 9, 110, 9);
+          ctx.fillRect(-w * 0.5, -18 + idx * 7, w, 7);
         });
       } else if (v.kind === 'fire_wheel') {
         // Blazing spinning fire-wheel engulfing rolling Orange Cat!
