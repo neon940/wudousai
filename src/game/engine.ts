@@ -334,6 +334,7 @@ interface Projectile {
   orbitTimer?: number;
   isGrab?: boolean;
   grabKind?: GrabKind;
+  isComboSkill?: boolean;
   grantsBean?: boolean;
   castGroupId?: number;
   color: string;
@@ -5264,6 +5265,7 @@ export class DuelEngine {
             knockX: f.facing * 150,
             launchY: 380,
             life: 1.05,
+            isComboSkill: true,
             grantsBean: false,
             color: '#10B981',
             rot: 0,
@@ -5305,6 +5307,7 @@ export class DuelEngine {
           knockX: f.facing * 185,
           launchY: 360,
           life: 0.78,
+          isComboSkill: true,
           tickTimer: 0.04,
           color: '#0EA5E9',
           rot: 0,
@@ -5353,7 +5356,7 @@ export class DuelEngine {
         });
         [130, 260].forEach((off) => {
           this.projectiles.push({
-            id: this.nextId++, owner: f.id, kind: 'lava_meteor', x: clampX(f.x + f.facing * off), y: 260, z: f.z, vx: 0, vy: 0, vz: 0, radius: 150, damage: 70, stun: 0.82, knockX: f.facing * 155, launchY: 460, life: 0.65, delay: 0.18, isGrab: true, color: '#EA580C', rot: 0,
+            id: this.nextId++, owner: f.id, kind: 'lava_meteor', x: clampX(f.x + f.facing * off), y: 260, z: f.z, vx: 0, vy: 0, vz: 0, radius: 150, damage: 70, stun: 0.82, knockX: f.facing * 155, launchY: 460, life: 0.65, delay: 0.18, isGrab: true, isComboSkill: true, color: '#EA580C', rot: 0,
           });
         });
       } else if (id === 'cow') {
@@ -5366,7 +5369,7 @@ export class DuelEngine {
         });
         [b1.oldX, b1.newX, f.x].forEach((tx, idx) => {
           this.projectiles.push({
-            id: this.nextId++, owner: f.id, kind: 'sky_thunder', x: clampX(tx), y: 180, z: f.z, vx: 0, vy: 0, vz: 0, radius: 140, damage: 78, stun: 0.82, knockX: f.facing * 120, launchY: 440, life: 0.48 + idx * 0.08, delay: 0.08 + idx * 0.08, color: '#FACC15', rot: 0,
+            id: this.nextId++, owner: f.id, kind: 'sky_thunder', x: clampX(tx), y: 180, z: f.z, vx: 0, vy: 0, vz: 0, radius: 140, damage: 78, stun: 0.82, knockX: f.facing * 120, launchY: 440, life: 0.48 + idx * 0.08, delay: 0.08 + idx * 0.08, isComboSkill: true, color: '#FACC15', rot: 0,
           });
         });
       } else if (id === 'mainecoon') {
@@ -5374,33 +5377,33 @@ export class DuelEngine {
         [80, 155, 230, 305, 380].forEach((off) => {
           this.vfxList.push({ kind: 'rock_spike', x: clampX(f.x + f.facing * off), y: f.z + 6, facing: f.facing, color: '#78716C', life: 0.48, maxLife: 0.48 });
         });
-        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boulder_proj', x: f.x + f.facing * 55, y: 44, z: f.z, vx: f.facing * 720, vy: 150, vz: 0, radius: 66, damage: 125, stun: 0.9, knockX: f.facing * 280, launchY: 500, life: 1.25, isGrab: true, color: '#78716C', rot: 0 });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boulder_proj', x: f.x + f.facing * 55, y: 44, z: f.z, vx: f.facing * 720, vy: 150, vz: 0, radius: 66, damage: 125, stun: 0.9, knockX: f.facing * 280, launchY: 500, life: 1.25, isGrab: true, isComboSkill: true, color: '#78716C', rot: 0 });
       } else if (id === 'ragdoll') {
         sound.waterBlast();
         [-40, 40].forEach((oz) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'water_beam', x: f.x + f.facing * 50, y: 36, z: f.z + oz, vx: f.facing * 940, vy: 0, vz: 0, radius: 56, damage: 85, stun: 0.8, knockX: f.facing * 220, launchY: 420, life: 1.1, isGrab: true, color: '#0EA5E9', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'water_beam', x: f.x + f.facing * 50, y: 36, z: f.z + oz, vx: f.facing * 940, vy: 0, vz: 0, radius: 56, damage: 85, stun: 0.8, knockX: f.facing * 220, launchY: 420, life: 1.1, isGrab: true, isComboSkill: true, color: '#0EA5E9', rot: 0 });
         });
       } else if (id === 'tabby') {
         sound.windHowl();
         [-58, 58].forEach((oz) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tornado_proj', x: f.x + f.facing * 65, y: 10, z: f.z + oz, vx: f.facing * 430, vy: 0, vz: 0, radius: 145, damage: 52, stun: 0.78, knockX: f.facing * 145, launchY: 450, life: 1.35, tickTimer: 0.05, color: '#10B981', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tornado_proj', x: f.x + f.facing * 65, y: 10, z: f.z + oz, vx: f.facing * 430, vy: 0, vz: 0, radius: 145, damage: 52, stun: 0.78, knockX: f.facing * 145, launchY: 450, life: 1.35, tickTimer: 0.05, isComboSkill: true, color: '#10B981', rot: 0 });
         });
         [-80, 0, 80].forEach((vz) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'wind_claw', x: f.x + f.facing * 48, y: 34, z: f.z, vx: f.facing * 820, vy: 0, vz, radius: 50, damage: 48, stun: 0.65, knockX: f.facing * 150, launchY: 320, life: 1.0, color: '#10B981', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'wind_claw', x: f.x + f.facing * 48, y: 34, z: f.z, vx: f.facing * 820, vy: 0, vz, radius: 50, damage: 48, stun: 0.65, knockX: f.facing * 150, launchY: 320, life: 1.0, isComboSkill: true, color: '#10B981', rot: 0 });
         });
       } else if (id === 'sphynx') {
         sound.swordRing();
-        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'pharaoh_beam', x: f.x + f.facing * 48, y: 36, z: f.z, vx: f.facing * 1080, vy: 0, vz: 0, radius: 74, damage: 210, stun: 1.05, knockX: f.facing * 140, launchY: 340, life: 0.85, isGrab: true, color: '#FACC15', rot: 0 });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'pharaoh_beam', x: f.x + f.facing * 48, y: 36, z: f.z, vx: f.facing * 1080, vy: 0, vz: 0, radius: 74, damage: 210, stun: 1.05, knockX: f.facing * 140, launchY: 340, life: 0.85, isGrab: true, isComboSkill: true, color: '#FACC15', rot: 0 });
       } else if (id === 'calico') {
         sound.windHowl();
         [-55, 55].forEach((vz) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boomerang_fan', x: f.x + f.facing * 52, y: 36, z: f.z, vx: f.facing * 720, vy: 0, vz, radius: 54, damage: 68, stun: 0.72, knockX: f.facing * 110, launchY: 360, life: 1.55, returning: false, tickTimer: 0, color: '#EC4899', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boomerang_fan', x: f.x + f.facing * 52, y: 36, z: f.z, vx: f.facing * 720, vy: 0, vz, radius: 54, damage: 68, stun: 0.72, knockX: f.facing * 110, launchY: 360, life: 1.55, returning: false, tickTimer: 0, isComboSkill: true, color: '#EC4899', rot: 0 });
         });
         [-160, -80, 0, 80, 160].forEach((vz) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lucky_coin', x: f.x + f.facing * 45, y: 34, z: f.z, vx: f.facing * 720, vy: 0, vz, radius: 42, damage: 42, stun: 0.6, knockX: f.facing * 165, launchY: 260, life: 1.2, color: '#FACC15', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lucky_coin', x: f.x + f.facing * 45, y: 34, z: f.z, vx: f.facing * 720, vy: 0, vz, radius: 42, damage: 42, stun: 0.6, knockX: f.facing * 165, launchY: 260, life: 1.2, isComboSkill: true, color: '#FACC15', rot: 0 });
         });
         [100, 220].forEach((off) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'talisman_mine', x: clampX(f.x + f.facing * off), y: 0, z: f.z, vx: 0, vy: 0, vz: 0, radius: 135, damage: 95, stun: 0.84, knockX: f.facing * 175, launchY: 460, life: 5.0, color: '#EF4444', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'talisman_mine', x: clampX(f.x + f.facing * off), y: 0, z: f.z, vx: 0, vy: 0, vz: 0, radius: 135, damage: 95, stun: 0.84, knockX: f.facing * 175, launchY: 460, life: 5.0, isComboSkill: true, color: '#EF4444', rot: 0 });
         });
       } else if (id === 'siamese') {
         sound.freezeDingDong();
@@ -5410,7 +5413,7 @@ export class DuelEngine {
           this.applyHit(f, foe, { damage: 95, knockX: f.facing * 35, launchY: 120, stun: 1.05, heavy: true, isFreezeCast: true });
         }
         [250, 390, 530].forEach((spd) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'coal_bomb', x: f.x + f.facing * 42, y: 48, z: f.z, vx: f.facing * spd, vy: 285, vz: 0, radius: 52, damage: 78, stun: 0.78, knockX: f.facing * 175, launchY: 420, life: 1.45, color: '#0EA5E9', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'coal_bomb', x: f.x + f.facing * 42, y: 48, z: f.z, vx: f.facing * spd, vy: 285, vz: 0, radius: 52, damage: 78, stun: 0.78, knockX: f.facing * 175, launchY: 420, life: 1.45, isComboSkill: true, color: '#0EA5E9', rot: 0 });
         });
       } else if (id === 'munchkin') {
         sound.duckQuack();
@@ -5423,7 +5426,7 @@ export class DuelEngine {
           damage: 118, knockX: f.facing * 165, launchY: 460, stun: 0.85, heavy: true, isGrab: true, tag: '🌈 彩虹星鸭·银河大轰炸!!',
         });
         [240, 390].forEach((spd) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'duck_bomb', x: midX + f.facing * 40, y: 52, z: midZ, vx: f.facing * spd, vy: 265, vz: 0, radius: 50, damage: 95, stun: 0.76, knockX: f.facing * 170, launchY: 400, life: 1.9, bouncesLeft: 2, color: '#FACC15', rot: 0 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'duck_bomb', x: midX + f.facing * 40, y: 52, z: midZ, vx: f.facing * spd, vy: 265, vz: 0, radius: 50, damage: 95, stun: 0.76, knockX: f.facing * 170, launchY: 400, life: 1.9, bouncesLeft: 2, isComboSkill: true, color: '#FACC15', rot: 0 });
         });
       } else if (id === 'blackcat') {
         sound.glitch();
@@ -5436,16 +5439,16 @@ export class DuelEngine {
         sound.swordRing();
         this.spawnFloat(f.x, f.z - 125, `🎩 皇家融合技回血 +${heal}HP!`, '#4ADE80', 18, true);
         [-110, -66, -22, 22, 66, 110].forEach((oz) => {
-          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'orbit_sword', x: f.x + f.facing * 52, y: 36, z: f.z + oz, vx: f.facing * 920, vy: 0, vz: 0, radius: 42, damage: 42, stun: 0.65, knockX: f.facing * 165, launchY: 320, life: 1.15, orbitTimer: 0, color: '#FACC15', rot: f.facing > 0 ? 0 : Math.PI });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'orbit_sword', x: f.x + f.facing * 52, y: 36, z: f.z + oz, vx: f.facing * 920, vy: 0, vz: 0, radius: 42, damage: 42, stun: 0.65, knockX: f.facing * 165, launchY: 320, life: 1.15, orbitTimer: 0, isComboSkill: true, color: '#FACC15', rot: f.facing > 0 ? 0 : Math.PI });
         });
-        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tea_stream', x: f.x + f.facing * 52, y: 34, z: f.z, vx: f.facing * 820, vy: 0, vz: 0, radius: 58, damage: 110, stun: 0.85, knockX: f.facing * 265, launchY: 380, life: 1.0, color: '#D97706', rot: 0 });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tea_stream', x: f.x + f.facing * 52, y: 34, z: f.z, vx: f.facing * 820, vy: 0, vz: 0, radius: 58, damage: 110, stun: 0.85, knockX: f.facing * 265, launchY: 380, life: 1.0, isComboSkill: true, color: '#D97706', rot: 0 });
       } else if (id === 'bengal') {
         sound.windHowl();
         this.blinkFighter(f, f.facing * 340, f.lastMoveZ * 95, '#16A34A', foe, {
           damage: 115, knockX: f.facing * 140, launchY: 360, stun: 0.78, heavy: true, isSkill: true,
         });
         this.vfxList.push({ kind: 'vine_whip', x: f.x + f.facing * 44, y: f.z - 22, facing: f.facing, color: '#16A34A', life: 0.52, maxLife: 0.52 });
-        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'venom_swamp', x: clampX(f.x + f.facing * 165), y: 0, z: f.z, vx: 0, vy: 0, vz: 0, radius: 165, damage: 38, stun: 0.6, knockX: 0, launchY: 220, life: 4.0, tickTimer: 0.05, color: '#16A34A', rot: 0 });
+        this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'venom_swamp', x: clampX(f.x + f.facing * 165), y: 0, z: f.z, vx: 0, vy: 0, vz: 0, radius: 165, damage: 38, stun: 0.6, knockX: 0, launchY: 220, life: 4.0, tickTimer: 0.05, isComboSkill: true, color: '#16A34A', rot: 0 });
       }
 
       if (Math.abs(foe.x - f.x) < 325 && dz < 135 && id !== 'cow' && id !== 'blackcat' && id !== 'munchkin') {
@@ -5893,6 +5896,7 @@ export class DuelEngine {
       heavy: boolean;
       isSkill?: boolean;
       isRangedSkill?: boolean;
+      isComboSkill?: boolean;
       isPA?: boolean;
       isGrab?: boolean;
       grabKind?: GrabKind;
@@ -6093,8 +6097,10 @@ export class DuelEngine {
 
     let dmg = Math.round(opts.damage * atkMult * defMult);
 
-    // Slightly tune down skill & fusion combo damage (-18%) so matches breathe and 7s PA loops shine!
-    if ((opts.isSkill || attacker.actionKind === 'combo_skill') && !opts.isUlt && !opts.isPA) {
+    // Global skill & fusion-combo damage nerf (0.62x) + moderate ult trim (0.82x) so rounds have rich neutral & 7s PA pacing!
+    if ((opts.isSkill || opts.isComboSkill || attacker.actionKind === 'combo_skill') && !opts.isUlt && !opts.isPA) {
+      dmg = Math.round(dmg * 0.62);
+    } else if (opts.isUlt) {
       dmg = Math.round(dmg * 0.82);
     }
 
@@ -6470,6 +6476,7 @@ export class DuelEngine {
             stun: p.stun,
             heavy: true,
             isSkill: true,
+            isComboSkill: p.isComboSkill,
             isRangedSkill: true,
             castGroupId: p.castGroupId,
             tag: p.returning ? '🪭 回旋扇倒飞拉回!!' : '🪭 樱花回旋扇斩击!',
@@ -6496,6 +6503,7 @@ export class DuelEngine {
               stun: p.stun,
               heavy: true,
               isSkill: true,
+              isComboSkill: p.isComboSkill,
               isRangedSkill: true,
               castGroupId: p.castGroupId,
               tag: '🏮 踩中起爆地雷符!! 轰飞!',
@@ -6524,6 +6532,7 @@ export class DuelEngine {
               stun: 0.65,
               heavy: true,
               isSkill: true,
+              isComboSkill: p.isComboSkill,
               castGroupId: p.castGroupId,
               tag: '⚔ 护体圣剑斩!',
             });
@@ -6559,6 +6568,7 @@ export class DuelEngine {
               stun: p.stun,
               heavy: true,
               isSkill: true,
+              isComboSkill: p.isComboSkill,
               isRangedSkill: true,
               castGroupId: p.castGroupId,
               tag: '👻 暗影分身自爆·挂厄运!!',
@@ -6592,6 +6602,7 @@ export class DuelEngine {
               stun: p.stun,
               heavy: isFinal || p.kind === 'black_hole',
               isSkill: Boolean(p.grantsBean),
+              isComboSkill: p.isComboSkill,
               isRangedSkill: Boolean(p.grantsBean),
               isGrab: isFinal,
               castGroupId: p.castGroupId,
@@ -6625,6 +6636,7 @@ export class DuelEngine {
               stun: p.stun,
               heavy: true,
               isSkill: Boolean(p.grantsBean),
+              isComboSkill: p.isComboSkill,
               isRangedSkill: Boolean(p.grantsBean),
               isGrab: p.isGrab,
               castGroupId: p.castGroupId,
@@ -6674,6 +6686,7 @@ export class DuelEngine {
                 stun: p.stun,
                 heavy: true,
                 isSkill: true,
+                isComboSkill: p.isComboSkill,
                 isRangedSkill: true,
                 castGroupId: p.castGroupId,
                 tag: '🦆 嘎嘎! 黄金巨鸭彩虹弹爆!',
@@ -6705,6 +6718,7 @@ export class DuelEngine {
               stun: p.stun,
               heavy: true,
               isSkill: true,
+              isComboSkill: p.isComboSkill,
               isRangedSkill: true,
               castGroupId: p.castGroupId,
               tag: '❄️ 蓝焰煤球冰火炸裂!!',
@@ -6794,6 +6808,7 @@ export class DuelEngine {
                 stun: p.stun,
                 heavy: true,
                 isSkill: Boolean(p.grantsBean),
+                isComboSkill: p.isComboSkill,
                 isRangedSkill: Boolean(p.grantsBean),
                 isGrab: p.isGrab,
                 grabKind: p.grabKind,
@@ -6838,6 +6853,7 @@ export class DuelEngine {
           heavy: p.kind !== 'mini_hairball' && p.kind !== 'mini_coin',
           isPA: p.kind === 'mini_hairball' || p.kind === 'mini_coin',
           isSkill: Boolean(p.grantsBean),
+          isComboSkill: p.isComboSkill,
           isRangedSkill: Boolean(p.grantsBean),
           isGrab: p.isGrab,
           grabKind: p.grabKind,

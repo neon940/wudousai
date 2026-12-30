@@ -1366,7 +1366,6 @@ function renderBattle(): void {
             <button id="btn-prac-nocd" class="mini-btn prac-on">⚡ 无CD:开</button>
             <button id="btn-prac-chakra" class="mini-btn" style="background:#fef08a;">🔥 满4豆</button>
             <button id="btn-prac-reset" class="mini-btn">🔄 复位</button>
-            <span id="prac-combo-stat" class="prac-stat-pill">连招统计: 0连 · 0伤</span>
           </div>
         </div>
       `
@@ -1375,8 +1374,6 @@ function renderBattle(): void {
 
       <div class="arena-stage-wrap">
         <canvas id="duel-canvas" class="arena-canvas"></canvas>
-        <div id="p1-combo" class="combo-badge p1" style="display:none"></div>
-        <div id="p2-combo" class="combo-badge p2" style="display:none"></div>
         <div id="center-banner" class="center-banner" style="display:none">
           <div id="banner-main" class="banner-main"></div>
           <div id="banner-sub" class="banner-sub"></div>
@@ -1879,15 +1876,6 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
   }
 
   if (snap.practice) {
-    const statEl = document.getElementById('prac-combo-stat');
-    if (statEl) {
-      const dmg = snap.practice.comboDamage > 0 ? snap.practice.comboDamage : snap.practice.lastComboDamage;
-      const hits =
-        snap.practice.comboDamage > 0
-          ? Math.max(snap.p1.comboCount, snap.practice.lastComboHits)
-          : snap.practice.lastComboHits;
-      statEl.textContent = `连招: ${hits}连 · 总伤 ${dmg}`;
-    }
     const atkNameEl = document.querySelector('#btn-atk .skill-name') as HTMLElement | null;
     if (atkNameEl && atkNameEl.dataset.breedId !== snap.p1.breed.id) {
       atkNameEl.dataset.breedId = snap.p1.breed.id;
@@ -2008,16 +1996,6 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     }
     for (let c = 0; c < 4; c++) {
       document.getElementById(`${prefix}-ck-${c}`)?.classList.toggle('full', f.chakra >= c + 1);
-    }
-
-    const comboEl = document.getElementById(`${prefix}-combo`);
-    if (comboEl) {
-      if (f.comboCount >= 2) {
-        comboEl.style.display = 'block';
-        comboEl.textContent = `${f.comboCount} 连挠!`;
-      } else {
-        comboEl.style.display = 'none';
-      }
     }
   });
 

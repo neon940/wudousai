@@ -2158,6 +2158,13 @@ body.landscape-lock {
 
 #app.landscape-root .practice-controls {
   gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#app.landscape-root .practice-controls::-webkit-scrollbar {
+  display: none;
 }
 
 #app.landscape-root .practice-controls .mini-btn {
@@ -2197,7 +2204,7 @@ body.landscape-lock {
 }
 
 #app.landscape-root .battle-shell:has(.practice-bar) .battle-dock {
-  top: 94px;
+  top: 76px;
 }
 
 #app.landscape-root .dock-tools {
