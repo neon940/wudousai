@@ -89,6 +89,8 @@ export interface FighterHUDState {
   maxCdSummon: number;
   summonQueue: [SummonId, SummonId, SummonId];
   summonIdx: number;
+  summonsUsed: number;
+  summonsTotal: number;
   cdSub: number;
   maxCdSub: number;
   cdGum: number;
@@ -277,7 +279,25 @@ interface Projectile {
     | 'shadow_star'
     | 'shadow_trap'
     | 'silver_wave'
-    | 'leopard_slash';
+    | 'leopard_slash'
+    | 'lava_meteor'
+    | 'sky_thunder'
+    | 'ball_lightning'
+    | 'boulder_proj'
+    | 'water_beam'
+    | 'water_prison'
+    | 'tsunami_wave'
+    | 'tornado_proj'
+    | 'talisman_bomb'
+    | 'ice_shard'
+    | 'ice_wall'
+    | 'star_meteor'
+    | 'ghost_fire'
+    | 'black_hole'
+    | 'tea_stream'
+    | 'royal_sword'
+    | 'venom_flower'
+    | 'scroll_cyclone';
   x: number;
   y: number;
   z: number;
@@ -291,6 +311,7 @@ interface Projectile {
   launchY: number;
   life: number;
   delay?: number;
+  tickTimer?: number;
   bouncesLeft?: number;
   isGrab?: boolean;
   grantsBean?: boolean;
@@ -380,9 +401,16 @@ interface SpecialVFX {
     | 'british_crown'
     | 'bengal_hunt'
     | 'scroll_burst'
+    | 'scroll_pillar'
     | 'frost_pillar'
     | 'cyclone_vortex'
     | 'combo_flash'
+    | 'flame_breath'
+    | 'magma_pillar'
+    | 'rock_spike'
+    | 'sakura_vortex'
+    | 'vine_whip'
+    | 'rainbow_trail'
     | 'perfect_dodge'
     | 'cat_bowl'
     | 'lucky_coins'
@@ -483,6 +511,8 @@ export class DuelEngine {
   private squadP2!: SquadConfig;
   private p1SummonIdx = 0;
   private p2SummonIdx = 0;
+  private p1SummonsUsed = 0;
+  private p2SummonsUsed = 0;
 
   // Training Dojo state (mode === 'practice')
   private practiceNoCd = true;
@@ -517,6 +547,8 @@ export class DuelEngine {
     this.squadP2 = this.normalizeSquad(config.squadP2, config.p2);
     this.p1SummonIdx = 0;
     this.p2SummonIdx = 0;
+    this.p1SummonsUsed = 0;
+    this.p2SummonsUsed = 0;
 
     if (config.mode === 'chaos') {
       const r1 = this.makeRandomLoadout();
@@ -903,6 +935,8 @@ export class DuelEngine {
     }
     this.p1SummonIdx = 0;
     this.p2SummonIdx = 0;
+    this.p1SummonsUsed = 0;
+    this.p2SummonsUsed = 0;
     if (this.config.mode === 'chaos') {
       const r1 = this.makeRandomLoadout();
       const r2 = this.makeRandomLoadout(r1.breedId);
@@ -1159,8 +1193,11 @@ export class DuelEngine {
         x: Math.round(p.x),
         y: Math.round(p.y),
         z: Math.round(p.z),
+        vx: Math.round(p.vx),
         radius: p.radius,
         rot: Number(p.rot.toFixed(2)),
+        color: p.color,
+        delay: p.delay ? Number(p.delay.toFixed(2)) : 0,
       })),
       summons: this.summons.map((s) => ({
         kind: s.kind,
@@ -1525,6 +1562,12 @@ export class DuelEngine {
             if (this.config.arenaChoice === 'random') {
               this.arena = ARENAS[Math.floor(Math.random() * ARENAS.length)];
             }
+            this.p1SummonIdx = 0;
+            this.p2SummonIdx = 0;
+            this.p1SummonsUsed = 0;
+            this.p2SummonsUsed = 0;
+            this.p1.summonIdx = 0;
+            this.p1.summon = getSummon(this.p1.summonQueue[0]);
             this.p2 = this.createFighter(2, this.makeRandomLoadout(this.p1.breed.id));
             this.startRound(this.arcadeStreak + 1);
             // Carry over HP + 35% recovery (at least 45% MaxHP so deep runs stay thrilling!)
@@ -1819,6 +1862,7 @@ export class DuelEngine {
     f.invulnTimer = Math.max(0, f.invulnTimer - dt);
     f.superArmorTimer = Math.max(0, f.superArmorTimer - dt);
     f.parryStanceTimer = Math.max(0, f.parryStanceTimer - dt);
+    const prevGrab = f.grabbedTimer;
     f.grabbedTimer = Math.max(0, f.grabbedTimer - dt);
     f.frozenTimer = Math.max(0, f.frozenTimer - dt);
     if (f.breed.id === 'british' && !f.britishShieldUp) {
@@ -2112,6 +2156,28 @@ export class DuelEngine {
       return;
     }
 
+    // Visible 0.92s Grab Hold Animation -> Finisher Ground Slam & Launch!
+    if (f.grabbedTimer > 0 && f.hp > 0 && f.state !== 'ko') {
+      f.y = 32 + Math.sin(this.time * 28) * 7;
+      f.vx = 0;
+      f.vz = 0;
+      f.vy = 0;
+      f.state = 'stun';
+      f.stateTimer = Math.max(f.stateTimer, f.grabbedTimer);
+      return;
+    }
+    if (prevGrab > 0 && f.grabbedTimer === 0 && f.hp > 0 && f.state !== 'ko') {
+      f.state = 'hurt';
+      f.stateTimer = 0.72;
+      f.vy = 435;
+      f.vx = (f.x >= foe.x ? 1 : -1) * 145;
+      this.spawnRing(f.x, f.z, '#A855F7', 175);
+      this.spawnDust(f.x, f.z, 8);
+      this.addTrauma(0.45);
+      sound.hit(true);
+      this.spawnFloat(f.x, f.z - 96, '💥 抓取重摔弹起!', '#C084FC', 17, true);
+    }
+
     if (f.state === 'hurt' || f.state === 'stun' || f.state === 'knockdown' || f.state === 'panting') {
       f.stateTimer -= dt;
       if (f.stateTimer <= 0 && f.y <= 1) {
@@ -2181,6 +2247,7 @@ export class DuelEngine {
         speed *= 1.1;
       }
       if (f.shadowStealthTimer > 0) speed *= 1.25;
+      if (f.superArmorTimer > 0) speed *= 1.18; // Warrior Super Armor Scroll speed surge!
       if (f.liquidTimer > 0) speed *= 1.28;
       if (f.pancakeTimer > 0) speed *= 0.72; // Flat cat pancake drags along ground!
       if (f.catnipDizzyTimer > 0) speed *= 0.62; // Stumbling high on catnip!
@@ -2285,6 +2352,10 @@ export class DuelEngine {
 
   private trySubstitution(f: Fighter, foe: Fighter): void {
     if (f.cdSub > 0 || f.state === 'ko' || f.state === 'victory') return;
+    if (f.grabbedTimer > 0.25) {
+      this.spawnFloat(f.x, f.z - 94, '🔒 强抓取锁定中 · 不可替身!', '#C084FC', 16, true);
+      return;
+    }
     if (f.id === 1) this.consumeBuffered('KeyU', 'ShiftLeft');
     else this.consumeBuffered('Numpad5', 'Digit5');
 
@@ -2416,131 +2487,164 @@ export class DuelEngine {
     const sc = f.scroll;
     f.cdScroll = sc.cooldown;
     sound.scrollActivate();
+    this.addTrauma(0.55);
     this.vfxList.push({
       kind: 'scroll_burst',
       x: f.x,
       y: f.z - 28,
       facing: f.facing,
       color: sc.accent,
-      life: 0.42,
-      maxLife: 0.42,
+      life: 0.56,
+      maxLife: 0.56,
     });
 
     if (sc.id === 'super_armor') {
-      f.superArmorTimer = Math.max(f.superArmorTimer, 4.2);
-      f.atkBuffTimer = Math.max(f.atkBuffTimer, 4.2);
-      this.spawnRing(f.x, f.z - 22, '#EAB308', 175);
-      this.spawnFloat(f.x, f.z - 120, '🟡 秘卷·霸体金刚猫皮! (4.2s霸体)', '#FACC15', 20, true);
+      // 战神霸体：5.2秒霸体 + 减伤30% + 攻+22% + 移速+18% + 冲天金光柱!
+      f.superArmorTimer = Math.max(f.superArmorTimer, 5.2);
+      f.atkBuffTimer = Math.max(f.atkBuffTimer, 5.2);
+      f.shieldTimer = Math.max(f.shieldTimer, 5.2);
+      this.vfxList.push({ kind: 'scroll_pillar', x: f.x, y: f.z + 8, facing: f.facing, color: '#FACC15', life: 0.65, maxLife: 0.65 });
+      this.spawnRing(f.x, f.z - 22, '#FACC15', 240);
+      this.spawnFloat(f.x, f.z - 128, '🟡 秘卷·战神霸体!! 5.2s霸体+减伤+狂攻!', '#FACC15', 22, true);
     } else if (sc.id === 'dispel') {
-      // Classic Naruto 散: SHATTERS enemy Super Armor, Shields, Stealth, Buffs & launches close enemy!
-      this.spawnRing(f.x, f.z - 22, '#9333EA', 255);
-      this.addTrauma(0.5);
-      this.spawnFloat(f.x, f.z - 120, '🟣 秘卷·散!! 破霸体清增益!', '#C084FC', 20, true);
-      if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.2) < 255) {
-        const hadBuff = foe.superArmorTimer > 0 || foe.shieldTimer > 0 || foe.shadowStealthTimer > 0;
+      // 380px 全屏级紫金破邪八卦阵：粉碎一切霸体/护盾/隐身/弹道 + 185高伤 + 破防!
+      this.vfxList.push({ kind: 'scroll_pillar', x: f.x, y: f.z + 8, facing: f.facing, color: '#A855F7', life: 0.58, maxLife: 0.58 });
+      this.spawnRing(f.x, f.z - 22, '#9333EA', 380);
+      this.spawnRing(f.x, f.z - 22, '#FACC15', 260);
+      sound.rockSmash();
+      this.addTrauma(0.75);
+      this.projectiles = this.projectiles.filter((p) => p.owner === f.id);
+      this.spawnFloat(f.x, f.z - 128, '🟣 秘卷·散!! 380px破邪清弹道!', '#C084FC', 22, true);
+      if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.1) < 380) {
+        const hadBuff = foe.superArmorTimer > 0 || foe.shieldTimer > 0 || foe.shadowStealthTimer > 0 || foe.parryStanceTimer > 0;
         foe.superArmorTimer = 0;
         foe.shieldTimer = 0;
         foe.atkBuffTimer = 0;
         foe.shadowStealthTimer = 0;
         foe.parryStanceTimer = 0;
         foe.britishShieldUp = false;
+        foe.vulnTimer = Math.max(foe.vulnTimer, 3.5);
+        foe.slowTimer = Math.max(foe.slowTimer, 2.2);
         this.applyHit(f, foe, {
-          damage: hadBuff ? 118 : 88,
-          knockX: (foe.x >= f.x ? 1 : -1) * 240,
-          launchY: 420,
-          stun: 0.72,
+          damage: hadBuff ? 215 : 185,
+          knockX: (foe.x >= f.x ? 1 : -1) * 320,
+          launchY: 500,
+          stun: 1.05,
           heavy: true,
           isGrab: true,
-          tag: hadBuff ? '💥 散·击碎霸体护盾!!' : '🟣 秘卷·散震飞!',
+          tag: hadBuff ? '💥 秘卷·散 彻底粉碎霸体护盾!!' : '🟣 破邪震波重创+破防!',
         });
       }
     } else if (sc.id === 'frost_snow') {
-      // Classic Naruto 冻雪: wide freezing blizzard pillar locking enemy in solid ice for 1.45s!
-      const tx = Math.max(this.arenaXMin + 40, Math.min(this.arenaXMax - 40, f.x + f.facing * 165));
-      this.vfxList.push({
-        kind: 'frost_pillar',
-        x: tx,
-        y: f.z,
-        facing: f.facing,
-        color: '#38BDF8',
-        life: 0.55,
-        maxLife: 0.55,
-      });
+      // 5 根巨型凛冬冰柱连环升起 + 2.2s 冰雕冻僵 + 175高伤!
       sound.freezeDingDong();
-      this.spawnFloat(f.x, f.z - 120, '❄️ 秘卷·冻雪凛冬阵!!', '#38BDF8', 20, true);
-      if (Math.abs(foe.x - tx) < 155 && Math.abs(foe.z - f.z) < 120 && foe.invulnTimer <= 0) {
-        foe.frozenTimer = 1.45;
+      this.addTrauma(0.65);
+      for (let k = 0; k < 5; k++) {
+        this.vfxList.push({
+          kind: 'frost_pillar',
+          x: f.x + f.facing * (70 + k * 74),
+          y: f.z + 6 + (k % 2 === 0 ? -18 : 18),
+          facing: f.facing,
+          color: '#38BDF8',
+          life: 0.72,
+          maxLife: 0.72,
+        });
+      }
+      this.spawnFloat(f.x, f.z - 128, '❄️ 秘卷·极寒冻雪!! 5冰山冻僵 2.2s!', '#38BDF8', 22, true);
+      const dx = (foe.x - f.x) * f.facing;
+      if (dx > -40 && dx < 410 && Math.abs(foe.z - f.z) < 150) {
+        foe.frozenTimer = 2.2;
+        foe.frostTimer = 3.6;
         foe.vx = 0;
         foe.vz = 0;
         this.applyHit(f, foe, {
-          damage: 78,
-          knockX: 0,
-          launchY: 0,
-          stun: 1.45,
+          damage: 175,
+          knockX: f.facing * 40,
+          launchY: 120,
+          stun: 2.2,
           heavy: true,
-          tag: '❄️ 冻雪冰封 1.45s!!',
+          tag: '❄️ 冻成冰雕 2.2s!! 随便连!',
         });
       }
     } else if (sc.id === 'cyclone') {
-      // Classic Naruto 气旋: pulls enemies inward + 30% speed boost + juggle!
-      f.liquidTimer = Math.max(f.liquidTimer, 2.5);
+      // 2.6s 巨型 320px 翡翠吸附龙卷 + 40% 极速狂风步!
+      sound.windHowl();
+      f.liquidTimer = Math.max(f.liquidTimer, 3.5);
       this.vfxList.push({
         kind: 'cyclone_vortex',
         x: f.x,
         y: f.z - 18,
         facing: f.facing,
         color: '#14B8A6',
-        life: 0.65,
-        maxLife: 0.65,
+        life: 0.85,
+        maxLife: 0.85,
       });
-      this.spawnFloat(f.x, f.z - 120, '🌪 秘卷·气旋吸猫龙卷!!', '#2DD4BF', 20, true);
-      if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 250) {
-        const pullDir = f.x >= foe.x ? 1 : -1;
-        this.applyHit(f, foe, {
-          damage: 86,
-          knockX: pullDir * 280,
-          launchY: 430,
-          stun: 0.78,
-          heavy: true,
-          tag: '🌪 气旋强吸附浮空!',
-        });
-      }
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.id,
+        kind: 'scroll_cyclone',
+        x: f.x,
+        y: 10,
+        z: f.z,
+        vx: f.facing * 115,
+        vy: 0,
+        vz: 0,
+        radius: 310,
+        damage: 44,
+        stun: 0.65,
+        knockX: 0,
+        launchY: 360,
+        life: 2.5,
+        tickTimer: 0.05,
+        color: '#14B8A6',
+        rot: 0,
+      });
+      this.spawnFloat(f.x, f.z - 128, '🌪 秘卷·巨型吸猫气旋!! 持续吸附+狂风加速!', '#2DD4BF', 22, true);
     } else if (sc.id === 'thunder_strike') {
-      // Classic Naruto 雷电击: instant off-screen tracking thunderbolt poke!
-      this.vfxList.push({
-        kind: 'lightning_bolt',
-        x: foe.x,
-        y: foe.z - 10,
-        facing: 1,
-        color: '#FACC15',
-        life: 0.36,
-        maxLife: 0.36,
-      });
-      sound.glitch();
-      this.spawnFloat(f.x, f.z - 120, '⚡ 秘卷·雷电击!! 远程先手!', '#FACC15', 20, true);
-      if (Math.abs(foe.x - f.x) < 580 && foe.invulnTimer <= 0) {
-        this.applyHit(f, foe, {
-          damage: 90,
-          knockX: f.facing * 90,
-          launchY: 220,
-          stun: 0.85,
-          heavy: true,
-          tag: '⚡ 天雷劈中僵直!',
+      // 全屏 3 连粗壮黄金天雷连续直劈对手头顶!
+      sound.thunderCrack();
+      this.addTrauma(0.68);
+      this.spawnFloat(f.x, f.z - 128, '⚡ 秘卷·三连天雷滚滚!! 全屏劈顶!', '#FACC15', 22, true);
+      [0.02, 0.26, 0.5].forEach((dly, idx) => {
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'sky_thunder',
+          x: foe.x + (idx === 0 ? 0 : (Math.random() - 0.5) * 40),
+          y: 180,
+          z: foe.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          radius: 135,
+          damage: idx === 2 ? 95 : 62,
+          stun: idx === 2 ? 1.3 : 0.7,
+          knockX: f.facing * 75,
+          launchY: idx === 2 ? 320 : 120,
+          life: dly + 0.35,
+          delay: dly,
+          color: '#FACC15',
+          rot: 0,
         });
-      }
+      });
     } else if (sc.id === 'chakra_surge') {
-      // Classic Naruto 查克拉: instant +2.0 beans + 45 stamina!
-      f.chakra = Math.min(MAX_CHAKRA, f.chakra + 2.0);
-      f.stamina = Math.min(f.maxStamina, f.stamina + 45);
-      this.spawnRing(f.x, f.z - 22, '#EF4444', 180);
-      this.spawnFloat(f.x, f.z - 120, '🔥 秘卷·查克拉!! +2豆 +45耐!', '#F97316', 20, true);
+      // 炽红金焰光柱冲天：+280HP + 2.5豆 + 满耐 + 减 2.5s CD!
+      f.chakra = Math.min(MAX_CHAKRA, f.chakra + 2.5);
+      f.stamina = f.maxStamina;
+      f.hp = Math.min(f.maxHp, f.hp + 280);
+      f.cdSkill1 = Math.max(0, f.cdSkill1 - 2.5);
+      f.cdSkill2 = Math.max(0, f.cdSkill2 - 2.5);
+      this.vfxList.push({ kind: 'scroll_pillar', x: f.x, y: f.z + 8, facing: f.facing, color: '#EF4444', life: 0.65, maxLife: 0.65 });
+      this.spawnRing(f.x, f.z - 22, '#EF4444', 250);
+      this.spawnFloat(f.x, f.z - 128, '🔥 秘卷·查克拉爆发!! +2.5豆 +280血 CD-2.5s!', '#F97316', 22, true);
     } else if (sc.id === 'counter_paw') {
-      // Guard/Parry Counter Scroll!
-      f.parryStanceTimer = 0.78;
+      // 1.15s 超明显太极六边形防反结界!
+      f.parryStanceTimer = 1.15;
       f.parrySource = 'scroll';
       f.vx = 0;
       f.vz = 0;
-      this.spawnFloat(f.x, f.z - 120, '🛡 秘卷·猫步防反架势!!', '#10B981', 20, true);
+      this.spawnRing(f.x, f.z - 22, '#10B981', 210);
+      this.spawnFloat(f.x, f.z - 128, '🛡 秘卷·太极防反结界 (1.15s 必反230伤)!!', '#10B981', 22, true);
     }
   }
 
@@ -2647,15 +2751,33 @@ export class DuelEngine {
     }
 
     if (kind === 'summon') {
+      const isPractice = this.config.mode === 'practice';
+      const used = f.id === 1 ? this.p1SummonsUsed : this.p2SummonsUsed;
+      if (!isPractice && used >= 3) {
+        this.spawnFloat(f.x, f.z - 102, '⚡ 全队 3 只共用通灵已全部用完!', '#94A3B8', 16, true);
+        return;
+      }
       if (f.cdSummon > 0) return;
       const activeSum = getSummon(f.summonQueue[f.summonIdx % 3] ?? f.summon.id);
       f.summon = activeSum;
       f.cdSummon = activeSum.cooldown;
       this.spawnSummon(f, foe);
-      // Cycle to the next summon in the player's 3-Summon pre-drafted squad!
-      f.summonIdx = (f.summonIdx + 1) % 3;
-      if (f.id === 1) this.p1SummonIdx = f.summonIdx;
-      else this.p2SummonIdx = f.summonIdx;
+      // Shared 3-Cat Team Summon Pool: consume 1 team charge & advance ① -> ② -> ③!
+      if (!isPractice) {
+        if (f.id === 1) {
+          this.p1SummonsUsed += 1;
+          this.p1SummonIdx = Math.min(2, this.p1SummonsUsed);
+          f.summonIdx = this.p1SummonIdx;
+        } else {
+          this.p2SummonsUsed += 1;
+          this.p2SummonIdx = Math.min(2, this.p2SummonsUsed);
+          f.summonIdx = this.p2SummonIdx;
+        }
+      } else {
+        f.summonIdx = (f.summonIdx + 1) % 3;
+        if (f.id === 1) this.p1SummonIdx = f.summonIdx;
+        else this.p2SummonIdx = f.summonIdx;
+      }
       f.summon = getSummon(f.summonQueue[f.summonIdx]);
       return;
     }
@@ -2736,11 +2858,11 @@ export class DuelEngine {
       if (f.breed.id === 'orange' && f.hp < f.maxHp * 0.4) {
         f.superArmorTimer = Math.max(f.superArmorTimer, 0.52);
       }
-      // Startup movement & stances for Skill 1 & Skill 1 Slide-PA!
+      // Startup movement & stances for Elemental Skill 1 & Skill 1 Slide-PA!
       const bid = f.breed.id;
       if (bid === 'orange') {
-        if (isSlide) { f.vx = f.facing * 420; f.superArmorTimer = Math.max(f.superArmorTimer, 0.4); }
-        else { f.vy = 510; f.vx = f.facing * 270; f.superArmorTimer = 0.5; }
+        if (isSlide) { f.vx = -f.facing * 60; }
+        else { f.vx = 0; f.stateTimer = 0.58; f.superArmorTimer = Math.max(f.superArmorTimer, 0.45); }
       } else if (bid === 'cow') {
         if (isSlide) {
           const behindX = Math.max(this.arenaXMin + 24, Math.min(this.arenaXMax - 24, foe.x - foe.facing * 82));
@@ -2748,29 +2870,30 @@ export class DuelEngine {
           f.x = behindX;
           f.z = foe.z;
           f.facing = foe.x >= f.x ? 1 : -1;
-          f.invulnTimer = 0.28;
+          f.invulnTimer = 0.3;
         } else {
-          f.vx = f.facing * 500;
+          f.vx = -f.facing * 60;
         }
       } else if (bid === 'mainecoon') {
-        f.vx = f.facing * (isSlide ? 120 : 320);
-        if (!isSlide) f.superArmorTimer = Math.max(f.superArmorTimer, 0.35);
+        f.vx = f.facing * (isSlide ? 60 : 120);
+        f.superArmorTimer = Math.max(f.superArmorTimer, 0.42);
+      } else if (bid === 'ragdoll') {
+        f.vx = -f.facing * 70;
       } else if (bid === 'tabby') {
-        f.vx = f.facing * (isSlide ? 440 : 580);
-        if (!isSlide) f.vy = 230;
+        if (isSlide) { f.vx = f.facing * 420; f.vy = 200; }
+        else { f.vx = f.facing * 120; }
       } else if (bid === 'sphynx') {
         if (isSlide) { f.vx = f.facing * 620; f.invulnTimer = Math.max(f.invulnTimer, 0.22); f.liquidTimer = Math.max(f.liquidTimer, 0.38); }
         else { f.vx = -f.facing * 80; }
       } else if (bid === 'calico') {
         this.cycleCalicoSoul(f);
-        f.vx = f.facing * (isSlide ? 220 : 510);
-        if (!isSlide) f.vy = 220;
+        f.vx = -f.facing * 90;
       } else if (bid === 'siamese') {
         this.addSiameseCoal(f, 0.28);
-        f.vx = isSlide ? f.facing * 540 : -f.facing * 90;
+        f.vx = -f.facing * 80;
       } else if (bid === 'munchkin') {
-        if (isSlide) { f.vx = f.facing * 460; f.superArmorTimer = Math.max(f.superArmorTimer, 0.52); }
-        else { f.vx = f.facing * 620; f.liquidTimer = Math.max(f.liquidTimer, 0.58); }
+        if (isSlide) { f.vx = f.facing * 660; f.liquidTimer = Math.max(f.liquidTimer, 0.62); }
+        else { f.vx = -f.facing * 70; sound.duckQuack(); }
       } else if (bid === 'blackcat') {
         if (isSlide) {
           const behindX = Math.max(this.arenaXMin + 24, Math.min(this.arenaXMax - 24, foe.x - foe.facing * 84));
@@ -2779,26 +2902,25 @@ export class DuelEngine {
           f.z = foe.z;
           f.facing = foe.x >= f.x ? 1 : -1;
           f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.52);
-          f.invulnTimer = 0.24;
+          f.invulnTimer = 0.26;
         } else {
-          f.vx = f.facing * 640;
-          f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.32);
-          f.invulnTimer = Math.max(f.invulnTimer, 0.14);
+          f.vx = -f.facing * 90;
+          f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.35);
         }
       } else if (bid === 'british') {
         if (isSlide) {
-          f.vx = f.facing * 480;
-          f.superArmorTimer = Math.max(f.superArmorTimer, 0.52);
-        } else {
           f.vx = 0;
           f.vz = 0;
-          f.stateTimer = 0.72;
-          f.parryStanceTimer = 0.72;
+          f.stateTimer = 0.78;
+          f.parryStanceTimer = 0.78;
           f.parrySource = 'british';
+        } else {
+          f.vx = -f.facing * 50;
+          f.stateTimer = 0.54;
         }
       } else if (bid === 'bengal') {
-        f.vx = f.facing * (isSlide ? 620 : 580);
-        if (isSlide) f.invulnTimer = Math.max(f.invulnTimer, 0.2);
+        if (isSlide) { f.vx = f.facing * 650; f.invulnTimer = Math.max(f.invulnTimer, 0.22); }
+        else { f.vx = f.facing * 120; }
       }
       sound.meow(true);
       this.spawnFloat(
@@ -2837,56 +2959,58 @@ export class DuelEngine {
       }
       const bid = f.breed.id;
       if (bid === 'orange') {
-        if (isSlide) { f.vx = f.facing * 540; f.superArmorTimer = 0.6; }
+        if (isSlide) { f.vx = f.facing * 500; f.superArmorTimer = 0.55; }
+        else { f.superArmorTimer = Math.max(f.superArmorTimer, 0.5); }
       } else if (bid === 'cow') {
-        if (isSlide) { f.vx = f.facing * 480; }
+        if (isSlide) { f.vx = f.facing * 520; }
+        else { f.vx = -f.facing * 60; }
       } else if (bid === 'mainecoon') {
-        if (!isSlide) { f.vx = f.facing * 520; f.superArmorTimer = 0.48; }
+        if (!isSlide) { f.vx = f.facing * 520; f.superArmorTimer = 0.5; }
       } else if (bid === 'ragdoll') {
-        if (!isSlide) {
+        if (isSlide) {
           f.vx = 0;
-          f.stateTimer = 0.65;
-          f.parryStanceTimer = 0.65;
+          f.stateTimer = 0.72;
+          f.parryStanceTimer = 0.72;
           f.parrySource = 'ragdoll';
         } else {
-          f.vx = -f.facing * 240;
-          f.vy = 200;
+          f.vx = -f.facing * 80;
         }
       } else if (bid === 'tabby') {
         if (!isSlide) {
           f.vx = 0;
-          f.stateTimer = 0.65;
-          f.parryStanceTimer = 0.65;
+          f.stateTimer = 0.72;
+          f.parryStanceTimer = 0.72;
           f.parrySource = 'skill';
         } else {
-          f.vx = f.facing * 320;
+          f.vx = f.facing * 480;
         }
       } else if (bid === 'calico') {
         this.cycleCalicoSoul(f);
         if (isSlide) {
           f.vx = 0;
-          f.stateTimer = 0.65;
-          f.parryStanceTimer = 0.65;
+          f.stateTimer = 0.72;
+          f.parryStanceTimer = 0.72;
           f.parrySource = 'calico';
         } else {
-          f.vx = -f.facing * 140;
+          f.vx = 0;
         }
       } else if (bid === 'siamese') {
         this.addSiameseCoal(f, 0.28);
-        f.vx = isSlide ? f.facing * 500 : -f.facing * 110;
+        f.vx = isSlide ? f.facing * 520 : -f.facing * 100;
       } else if (bid === 'munchkin') {
-        sound.duckQuack();
-        if (isSlide) { f.vx = f.facing * 480; f.vy = 220; }
-        else { f.vx = -f.facing * 80; }
+        if (isSlide) { f.vx = f.facing * 500; f.vy = 220; sound.duckQuack(); }
+        else { f.vx = -f.facing * 60; }
       } else if (bid === 'blackcat') {
-        f.vx = -f.facing * 210;
-        f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.65);
+        f.vx = -f.facing * 190;
+        f.shadowStealthTimer = Math.max(f.shadowStealthTimer, 0.68);
         f.invulnTimer = Math.max(f.invulnTimer, 0.28);
         this.spawnSmoke(f.x, f.z - 22, 6);
       } else if (bid === 'british') {
-        if (!isSlide) { f.vx = f.facing * 460; f.superArmorTimer = Math.max(f.superArmorTimer, 0.4); }
+        if (isSlide) { f.vx = f.facing * 480; f.superArmorTimer = Math.max(f.superArmorTimer, 0.45); }
+        else { f.vx = -f.facing * 50; }
       } else if (bid === 'bengal') {
-        if (!isSlide) { f.vx = f.facing * 560; f.vy = 180; }
+        if (isSlide) { f.vx = f.facing * 560; f.vy = 180; }
+        else { f.vx = -f.facing * 60; }
       }
       sound.hiss();
       this.spawnFloat(
@@ -3147,40 +3271,40 @@ export class DuelEngine {
 
     if (!(dx > minDx && dx < range && dz < hitZ && dy < hitY)) return;
 
-    // Steady Naruto-style juggle float: if opponent is already airborne, keep them cleanly suspended right in front!
-    const airJuggleLift = foe.y > 12 ? 235 : 0;
+    // Steady Naruto-style juggle float: once you win neutral, PA chains smoothly for 15-18 hits!
+    const airJuggleLift = foe.y > 10 ? 270 : 0;
 
     if (step === 1) {
       this.spawnSlashArc(f.x + f.facing * 60, f.z - f.y - 38, f.facing, '#FFFFFF');
       this.applyHit(f, foe, {
-        damage: bid === 'mainecoon' ? 37 : 34,
-        knockX: f.facing * 72,
-        launchY: Math.max(45, airJuggleLift),
-        stun: 0.46,
+        damage: bid === 'mainecoon' ? 25 : 22,
+        knockX: f.facing * 54,
+        launchY: Math.max(55, airJuggleLift),
+        stun: 0.54,
         heavy: false,
       });
     } else if (step === 2) {
-      const col = bid === 'ragdoll' ? '#F472B6' : bid === 'cow' ? '#38BDF8' : bid === 'mainecoon' ? '#EF4444' : '#FFFFFF';
+      const col = bid === 'ragdoll' ? '#38BDF8' : bid === 'cow' ? '#38BDF8' : bid === 'mainecoon' ? '#EF4444' : '#FFFFFF';
       this.spawnSlashArc(f.x + f.facing * 62, f.z - f.y - 44, f.facing, col);
       this.spawnSlashArc(f.x + f.facing * 62, f.z - f.y - 26, f.facing, '#FFFFFF');
       this.applyHit(f, foe, {
-        damage: bid === 'ragdoll' ? 42 : 38,
-        knockX: f.facing * 82,
-        launchY: Math.max(85, airJuggleLift),
-        stun: 0.48,
+        damage: bid === 'ragdoll' ? 27 : 25,
+        knockX: f.facing * 60,
+        launchY: Math.max(95, airJuggleLift),
+        stun: 0.56,
         heavy: false,
         tag: bid === 'orange' ? '肚腩顶撞!' : bid === 'sphynx' ? '液态扫腿!' : undefined,
       });
     } else if (step === 3) {
       const ringCol =
         bid === 'orange'
-          ? '#F59E0B'
+          ? '#EA580C'
           : bid === 'cow'
             ? '#38BDF8'
             : bid === 'mainecoon'
               ? '#DC2626'
               : bid === 'ragdoll'
-                ? '#EC4899'
+                ? '#0EA5E9'
                 : bid === 'british'
                   ? '#64748B'
                   : bid === 'bengal'
@@ -3202,10 +3326,10 @@ export class DuelEngine {
         bengal: '丛林旋风尾!',
       };
       this.applyHit(f, foe, {
-        damage: 45,
-        knockX: f.facing * 82,
-        launchY: Math.max(195, airJuggleLift + 25),
-        stun: 0.54,
+        damage: 29,
+        knockX: f.facing * 62,
+        launchY: Math.max(215, airJuggleLift + 30),
+        stun: 0.62,
         heavy: false,
         tag: tags[bid],
       });
@@ -3224,22 +3348,22 @@ export class DuelEngine {
         bengal: '腾空飞扑!',
       };
       this.applyHit(f, foe, {
-        damage: bid === 'sphynx' ? 54 : 50,
-        knockX: f.facing * 92,
-        launchY: 315,
-        stun: 0.58,
+        damage: bid === 'sphynx' ? 36 : 33,
+        knockX: f.facing * 68,
+        launchY: 345,
+        stun: 0.66,
         heavy: false,
         tag: tags[bid],
       });
     } else {
-      // 5A Bespoke Finisher per Cat + PA Skill-CD Refund Reward!
+      // 5A Bespoke Finisher per Cat: pops opponent cleanly right in front so you can seamlessly loop 3 full 5A strings!
       this.rewardFiveAHit(f);
       const finColor: Record<string, string> = {
-        orange: '#F59E0B',
+        orange: '#EA580C',
         cow: '#6366F1',
         mainecoon: '#DC2626',
-        ragdoll: '#EC4899',
-        tabby: '#F97316',
+        ragdoll: '#0EA5E9',
+        tabby: '#10B981',
         sphynx: '#FACC15',
         calico: '#FACC15',
         siamese: '#0EA5E9',
@@ -3249,18 +3373,18 @@ export class DuelEngine {
         bengal: '#16A34A',
       };
       const finTag: Record<string, string> = {
-        orange: '🍊 十斤重砸! (CD-1.2s)',
+        orange: '🔥 十斤重砸! (CD-1.2s)',
         cow: '⚡ 午夜下劈! (CD-1.2s)',
-        mainecoon: '🦁 百兽裂地三爪! (CD-1.2s)',
-        ragdoll: '🎀 静电雷鸣推掌! (CD-1.2s)',
-        tabby: '🔥 功夫烈焰飞踹! (CD-1.2s)',
-        sphynx: '👑 法老金刃斩! (CD-1.2s)',
-        calico: '🪙 翻脸爆金币踢! (+0.3豆 CD-1.2s)',
-        siamese: '🖤 焦炭升龙爪! (念经+12耐 CD-1.2s)',
-        munchkin: '🐥 雪球弹簧重砸! (CD-1.2s)',
+        mainecoon: '🪨 百兽裂地三爪! (CD-1.2s)',
+        ragdoll: '🌊 浪花推掌! (CD-1.2s)',
+        tabby: '🌪 功夫旋风飞踹! (CD-1.2s)',
+        sphynx: '☀️ 法老金刃斩! (CD-1.2s)',
+        calico: '🌸 翻脸爆金币踢! (+0.3豆 CD-1.2s)',
+        siamese: '❄️ 焦炭升龙爪! (+12耐 CD-1.2s)',
+        munchkin: '🌈 雪球弹簧砸! (CD-1.2s)',
         blackcat: '🌑 月下居合断! (CD-1.2s)',
-        british: '🎩 皇家肚腩坐! (CD-1.2s)',
-        bengal: '🐆 猎王裂空斩! (CD-1.2s)',
+        british: '☕ 皇家肚腩坐! (CD-1.2s)',
+        bengal: '🌿 猎王裂空斩! (CD-1.2s)',
       };
       if (bid === 'calico') {
         f.chakra = Math.min(MAX_CHAKRA, f.chakra + 0.3);
@@ -3271,10 +3395,10 @@ export class DuelEngine {
       this.spawnRing(foe.x, foe.z - foe.y - 24, finColor[bid] ?? '#F97316', 150);
       this.spawnSlashArc(f.x + f.facing * 64, f.z - f.y - 40, f.facing, finColor[bid] ?? '#F97316');
       this.applyHit(f, foe, {
-        damage: bid === 'ragdoll' ? 84 : bid === 'mainecoon' ? 82 : bid === 'bengal' ? 82 : 78,
-        knockX: f.facing * 240,
-        launchY: 385,
-        stun: 0.64,
+        damage: bid === 'ragdoll' || bid === 'mainecoon' || bid === 'bengal' ? 52 : 48,
+        knockX: f.facing * 112,
+        launchY: 425,
+        stun: 0.72,
         heavy: true,
         tag: finTag[bid],
       });
@@ -3285,214 +3409,305 @@ export class DuelEngine {
     const id = f.breed.id;
     if (id === 'orange') {
       if (isSlide) {
-        // 滑普攻：十斤坐杀【真抓取】破霸体贴脸抱坐!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 165 && dz < 98) {
+        // 滑普攻：🔥 火山陨石天降砸对手头顶!
+        if (!f.actionHitDone && f.animPhase > 0.22) {
           f.actionHitDone = true;
-          this.spawnRing(foe.x, foe.z - 12, '#A855F7', 195);
-          this.applyHit(f, foe, {
-            damage: 102,
-            knockX: f.facing * 150,
-            launchY: 460,
-            stun: 0.78,
-            heavy: true,
-            isSkill: true,
-            isGrab: true,
-            tag: '🟣 十斤坐杀抓取!!',
+          sound.fireWhoosh();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'lava_meteor',
+            x: foe.x,
+            y: 260,
+            z: foe.z,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            radius: 175,
+            damage: 175,
+            stun: 0.9,
+            knockX: f.facing * 185,
+            launchY: 500,
+            life: 0.85,
+            delay: 0.36,
+            grantsBean: true,
+            castGroupId: this.nextId++,
+            color: '#EA580C',
+            rot: 0,
           });
+          this.spawnFloat(foe.x, foe.z - 140, '☄️ 火山陨石天降锁定!!', '#F97316', 18, true);
         }
-      } else if (!f.actionHitDone && (f.y <= 5 || f.stateTimer < 0.14)) {
-        f.actionHitDone = true;
-        this.spawnRing(f.x, f.z - 12, '#F59E0B', 230);
-        this.addTrauma(0.65);
-        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.2) < 235) {
-          this.applyHit(f, foe, {
-            damage: 94,
-            knockX: (foe.x >= f.x ? 1 : -1) * 210,
-            launchY: 480,
-            stun: 0.72,
-            heavy: true,
-            isSkill: true,
-            tag: '🍊 泰山压顶震飞!',
+      } else {
+        // 技1：🔥 熔岩吐火炮 (340px 炽烈喷火龙火焰喷流!)
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0) {
+          f.actionTickTimer = 0.13;
+          sound.fireWhoosh();
+          this.vfxList.push({
+            kind: 'flame_breath',
+            x: f.x + f.facing * 52,
+            y: f.z - 36,
+            facing: f.facing,
+            color: '#EA580C',
+            life: 0.22,
+            maxLife: 0.22,
           });
+          if (dx > -20 && dx < 355 && dz < 118) {
+            const last = f.stateTimer < 0.16;
+            this.applyHit(f, foe, {
+              damage: last ? 62 : 42,
+              knockX: f.facing * (last ? 210 : 72),
+              launchY: last ? 440 : 160,
+              stun: last ? 0.72 : 0.48,
+              heavy: last,
+              isSkill: true,
+              tag: last ? '🔥 熔岩烈焰吐息灼烧!!' : undefined,
+            });
+          }
         }
       }
     } else if (id === 'cow') {
       if (isSlide) {
-        // 滑普攻：瞬身绕背断!
-        if (!f.actionHitDone && f.animPhase > 0.25) {
+        // 滑普攻：⚡ 雷神瞬闪绕背斩!
+        if (!f.actionHitDone && f.animPhase > 0.22) {
           f.actionHitDone = true;
-          this.spawnSlashArc(f.x + f.facing * 62, f.z - 38, f.facing, '#22D3EE');
-          this.spawnRing(f.x + f.facing * 40, f.z - 22, '#6366F1', 165);
-          if (Math.abs(foe.x - f.x) < 195 && dz < 102) {
+          sound.thunderCrack();
+          this.vfxList.push({ kind: 'lightning_bolt', x: foe.x, y: foe.z - 10, facing: 1, color: '#38BDF8', life: 0.34, maxLife: 0.34 });
+          this.spawnSlashArc(f.x + f.facing * 64, f.z - 38, f.facing, '#22D3EE');
+          if (Math.abs(foe.x - f.x) < 210 && dz < 110) {
             this.applyHit(f, foe, {
-              damage: 96,
+              damage: 175,
               knockX: f.facing * 175,
-              launchY: 430,
-              stun: 0.68,
+              launchY: 460,
+              stun: 0.8,
               heavy: true,
               isSkill: true,
-              tag: '⚡ 瞬身绕背断!',
+              tag: '⚡ 雷神瞬闪绕背斩!!',
             });
           }
         }
-      } else {
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.12;
-          this.spawnSlashArc(f.x + f.facing * 64, f.z - 36, f.facing, '#38BDF8');
-          if (Math.abs(foe.x - f.x) < 185 && dz < 95) {
-            this.applyHit(f, foe, {
-              damage: 36,
-              knockX: f.facing * 115,
-              launchY: 195,
-              stun: 0.44,
-              heavy: false,
-              isSkill: true,
-            });
-          }
-        }
+      } else if (!f.actionHitDone && f.animPhase > 0.2) {
+        // 技1：⚡ 狂雷天降劈 (直接招 3 道追踪天雷连续劈对手头顶!)
+        f.actionHitDone = true;
+        sound.thunderCrack();
+        const grp = this.nextId++;
+        [0.08, 0.3, 0.52].forEach((dly, idx) => {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'sky_thunder',
+            x: foe.x + (idx === 0 ? 0 : (Math.random() - 0.5) * 44),
+            y: 180,
+            z: foe.z,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            radius: 135,
+            damage: idx === 2 ? 80 : 58,
+            stun: idx === 2 ? 0.92 : 0.62,
+            knockX: f.facing * 95,
+            launchY: idx === 2 ? 420 : 140,
+            life: dly + 0.34,
+            delay: dly,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#38BDF8',
+            rot: 0,
+          });
+        });
+        this.spawnFloat(foe.x, foe.z - 140, '⚡ 三连狂雷天降劈顶!!', '#38BDF8', 18, true);
       }
     } else if (id === 'mainecoon') {
       if (isSlide) {
-        // 滑普攻：狮王哈气震波 (超宽扇形震飞 + 清弹道!)
-        if (!f.actionHitDone && f.animPhase > 0.3) {
+        // 滑普攻：🪨 巨岩崩山投掷!
+        if (!f.actionHitDone && f.animPhase > 0.28) {
           f.actionHitDone = true;
-          this.spawnRing(f.x + f.facing * 110, f.z - 32, '#DC2626', 235);
-          this.projectiles = this.projectiles.filter((p) => p.owner === f.id || Math.abs(p.x - f.x) > 260);
-          if (dx > -35 && dx < 290 && dz < 118) {
+          sound.rockSmash();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'boulder_proj',
+            x: f.x + f.facing * 58,
+            y: 44,
+            z: f.z,
+            vx: f.facing * 640,
+            vy: 140,
+            vz: 0,
+            radius: 56,
+            damage: 185,
+            stun: 0.9,
+            knockX: f.facing * 260,
+            launchY: 470,
+            life: 1.35,
+            grantsBean: true,
+            castGroupId: this.nextId++,
+            color: '#78716C',
+            rot: 0,
+          });
+        }
+      } else {
+        // 技1：🪨 地裂岩石突刺 (向前连续顶出 4 座尖锐崩山石刺!)
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0) {
+          f.actionTickTimer = 0.11;
+          const idx = Math.min(3, Math.floor(f.animPhase * 4));
+          const sx = f.x + f.facing * (95 + idx * 78);
+          sound.rockSmash();
+          this.vfxList.push({ kind: 'rock_spike', x: sx, y: f.z + 6, facing: f.facing, color: '#78716C', life: 0.44, maxLife: 0.44 });
+          this.addTrauma(0.35);
+          if (!f.actionHitDone && Math.abs(foe.x - sx) < 115 && dz < 115) {
+            f.actionHitDone = true;
             this.applyHit(f, foe, {
-              damage: 88,
-              knockX: f.facing * 360,
-              launchY: 360,
-              stun: 0.72,
+              damage: 188,
+              knockX: f.facing * 185,
+              launchY: 515,
+              stun: 0.86,
               heavy: true,
               isSkill: true,
-              tag: '🦁 狮王哈气震碎弹道!!',
+              tag: '🪨 崩山巨岩地裂穿刺!!',
             });
           }
-        }
-      } else if (!f.actionHitDone && f.animPhase > 0.36) {
-        f.actionHitDone = true;
-        this.spawnRing(f.x + f.facing * 115, f.z - 10, '#EF4444', 240);
-        this.addTrauma(0.68);
-        if (dx > -30 && dx < 280 && dz < 115) {
-          this.applyHit(f, foe, {
-            damage: 98,
-            knockX: f.facing * 185,
-            launchY: 510,
-            stun: 0.76,
-            heavy: true,
-            isSkill: true,
-            tag: '🦁 裂地重爪!',
-          });
         }
       }
     } else if (id === 'ragdoll') {
       if (isSlide) {
-        // 滑普攻：雷云天降锁定!
+        // 滑普攻：🫧 水牢泡泡【破霸体真抓取】!
         if (!f.actionHitDone && f.animPhase > 0.22) {
           f.actionHitDone = true;
+          sound.waterBlast();
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
-            kind: 'thunder_cloud',
+            kind: 'water_prison',
             x: foe.x,
             y: 120,
             z: foe.z,
             vx: 0,
             vy: 0,
             vz: 0,
-            radius: 150,
-            damage: 102,
-            stun: 0.78,
-            knockX: f.facing * 145,
-            launchY: 420,
+            radius: 155,
+            damage: 178,
+            stun: 1.05,
+            knockX: f.facing * 120,
+            launchY: 460,
             life: 0.9,
-            delay: 0.4,
+            delay: 0.36,
+            isGrab: true,
             grantsBean: true,
             castGroupId: this.nextId++,
-            color: '#A855F7',
+            color: '#0EA5E9',
             rot: 0,
           });
-          this.spawnFloat(foe.x, foe.z - 135, '⚡ 雷云天降锁定!', '#A855F7', 16, true);
+          this.spawnFloat(foe.x, foe.z - 140, '🫧 水牢泡泡【破霸体困杀】!', '#38BDF8', 18, true);
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.26) {
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技1：🌊 仙女高压喷水炮!
         f.actionHitDone = true;
+        sound.waterBlast();
         this.projectiles.push({
           id: this.nextId++,
           owner: f.id,
-          kind: 'hairball',
-          x: f.x + f.facing * 52,
-          y: f.y + 32,
+          kind: 'water_beam',
+          x: f.x + f.facing * 56,
+          y: 36,
           z: f.z,
-          vx: f.facing * 680,
+          vx: f.facing * 880,
           vy: 0,
           vz: 0,
-          radius: 48,
-          damage: 104,
-          stun: 0.66,
-          knockX: f.facing * 195,
-          launchY: 230,
-          life: 1.55,
+          radius: 58,
+          damage: 182,
+          stun: 0.85,
+          knockX: f.facing * 265,
+          launchY: 380,
+          life: 1.15,
           grantsBean: true,
           castGroupId: this.nextId++,
-          color: '#E0F2FE',
+          color: '#0284C7',
           rot: 0,
         });
       }
     } else if (id === 'tabby') {
       if (isSlide) {
-        // 滑普攻：瞬步铁山靠【真抓取】破霸体顶飞!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 175 && dz < 98) {
-          f.actionHitDone = true;
-          this.spawnRing(foe.x, foe.z - 26, '#A855F7', 180);
-          this.applyHit(f, foe, {
-            damage: 98,
-            knockX: f.facing * 170,
-            launchY: 470,
-            stun: 0.76,
-            heavy: true,
-            isSkill: true,
-            isGrab: true,
-            tag: '🟣 铁山靠破霸体抓取!!',
+        // 滑普攻：🌪 真空风刃三连踢!
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0 && f.stateTimer > 0.1) {
+          f.actionTickTimer = 0.13;
+          sound.windHowl();
+          const grp = Math.floor(this.time * 2) * 10 + f.id;
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'wind_claw',
+            x: f.x + f.facing * 52,
+            y: 34,
+            z: f.z,
+            vx: f.facing * 790,
+            vy: 0,
+            vz: 0,
+            radius: 52,
+            damage: 66,
+            stun: 0.56,
+            knockX: f.facing * 155,
+            launchY: 260,
+            life: 1.05,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#10B981',
+            rot: 0,
           });
         }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 175 && dz < 98) {
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技1：🌪 飞龙在天青翠龙卷风!
         f.actionHitDone = true;
-        this.spawnSlashArc(foe.x, foe.z - 36, f.facing, '#10B981');
-        this.applyHit(f, foe, {
-          damage: 92,
-          knockX: f.facing * 235,
-          launchY: 455,
+        sound.windHowl();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'tornado_proj',
+          x: f.x + f.facing * 75,
+          y: 10,
+          z: f.z,
+          vx: f.facing * 360,
+          vy: 0,
+          vz: 0,
+          radius: 135,
+          damage: 62,
           stun: 0.7,
-          heavy: true,
-          isSkill: true,
-          tag: '🔥 登龙烈焰飞踹!',
+          knockX: f.facing * 110,
+          launchY: 420,
+          life: 1.55,
+          tickTimer: 0.05,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#10B981',
+          rot: 0,
         });
       }
     } else if (id === 'sphynx') {
       if (isSlide) {
-        // 滑普攻：流沙潜行破土沙柱!
-        if (!f.actionHitDone && (f.animPhase > 0.38 || (Math.abs(foe.x - f.x) < 150 && dz < 95))) {
+        // 滑普攻：流沙潜行破土黄金沙柱!
+        if (!f.actionHitDone && (f.animPhase > 0.36 || (Math.abs(foe.x - f.x) < 155 && dz < 98))) {
           f.actionHitDone = true;
+          sound.rockSmash();
           const gx = f.x + f.facing * 55;
-          this.spawnRing(gx, f.z - 14, '#F59E0B', 200);
-          this.vfxList.push({ kind: 'sand_pillar', x: gx, y: f.z + 4, facing: f.facing, color: '#F59E0B', life: 0.44, maxLife: 0.44 });
-          this.addTrauma(0.58);
-          if (Math.hypot(foe.x - gx, (foe.z - f.z) * 1.15) < 195) {
+          this.spawnRing(gx, f.z - 14, '#F59E0B', 215);
+          this.vfxList.push({ kind: 'sand_pillar', x: gx, y: f.z + 4, facing: f.facing, color: '#F59E0B', life: 0.48, maxLife: 0.48 });
+          this.addTrauma(0.62);
+          if (Math.hypot(foe.x - gx, (foe.z - f.z) * 1.15) < 210) {
             this.applyHit(f, foe, {
-              damage: 96,
+              damage: 178,
               knockX: f.facing * 175,
-              launchY: 465,
-              stun: 0.72,
+              launchY: 485,
+              stun: 0.82,
               heavy: true,
               isSkill: true,
               tag: '🏜 黄金沙柱冲天!!',
             });
           }
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.28) {
+      } else if (!f.actionHitDone && f.animPhase > 0.26) {
         f.actionHitDone = true;
+        sound.swordRing();
         this.projectiles.push({
           id: this.nextId++,
           owner: f.id,
@@ -3500,12 +3715,12 @@ export class DuelEngine {
           x: f.x + f.facing * 52,
           y: 36,
           z: f.z,
-          vx: f.facing * 960,
+          vx: f.facing * 980,
           vy: 0,
           vz: 0,
-          radius: 56,
-          damage: 94,
-          stun: 1.08,
+          radius: 58,
+          damage: 176,
+          stun: 1.12,
           knockX: f.facing * 75,
           launchY: 0,
           life: 0.96,
@@ -3517,86 +3732,119 @@ export class DuelEngine {
       }
     } else if (id === 'calico') {
       if (isSlide) {
-        // 滑普攻：招财连环大耳光!
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.125;
-          this.spawnSlashArc(f.x + f.facing * 72, f.z - 36 + (Math.random() - 0.5) * 28, f.facing, '#FACC15');
-          if (dx > -32 && dx < 195 && dz < 98) {
-            const last = f.stateTimer < 0.15;
-            this.applyHit(f, foe, {
-              damage: last ? 46 : 27,
-              knockX: f.facing * (last ? 210 : 75),
-              launchY: last ? 440 : 120,
-              stun: last ? 0.62 : 0.42,
-              heavy: last,
-              isSkill: true,
-              tag: last ? '🪙 招财大耳光!' : undefined,
+        // 滑普攻：🪙 女王五连飞币阵!
+        if (!f.actionHitDone && f.animPhase > 0.24) {
+          f.actionHitDone = true;
+          sound.uiClick(880);
+          const grp = this.nextId++;
+          [-160, -80, 0, 80, 160].forEach((vz) => {
+            this.projectiles.push({
+              id: this.nextId++,
+              owner: f.id,
+              kind: 'lucky_coin',
+              x: f.x + f.facing * 48,
+              y: 34,
+              z: f.z,
+              vx: f.facing * 680,
+              vy: 0,
+              vz,
+              radius: 40,
+              damage: 66,
+              stun: 0.56,
+              knockX: f.facing * 145,
+              launchY: 220,
+              life: 1.38,
+              grantsBean: true,
+              castGroupId: grp,
+              color: '#FACC15',
+              rot: 0,
             });
-          }
+          });
         }
-      } else {
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.21;
-          const isSecond = f.stateTimer < 0.24;
-          this.spawnRing(f.x + f.facing * 46, f.z - 22, isSecond ? '#1E293B' : '#EA580C', 155);
-          if (Math.abs(foe.x - f.x) < 185 && dz < 98) {
-            this.applyHit(f, foe, {
-              damage: isSecond ? 54 : 44,
-              knockX: f.facing * (isSecond ? 210 : 115),
-              launchY: isSecond ? 465 : 175,
-              stun: isSecond ? 0.66 : 0.48,
-              heavy: isSecond,
-              isSkill: true,
-              tag: isSecond ? '⚫ 黑魂空翻踢!' : '🟠 橘魂突袭!',
-            });
-          }
-        }
-      }
-    } else if (id === 'siamese') {
-      if (isSlide) {
-        // 滑普攻：挖煤黑烟瞬扑!
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.12;
-          this.spawnSmoke(f.x - f.facing * 24, f.z - 18, 2);
-          this.spawnSlashArc(f.x + f.facing * 66, f.z - 34, f.facing, '#78716C');
-          if (Math.abs(foe.x - f.x) < 185 && dz < 98) {
-            const last = f.stateTimer < 0.14;
-            this.applyHit(f, foe, {
-              damage: last ? 48 : 26,
-              knockX: f.facing * (last ? 210 : 85),
-              launchY: last ? 450 : 120,
-              stun: last ? 0.62 : 0.42,
-              heavy: last,
-              isSkill: true,
-              tag: last ? '🖤 挖煤升空爪!' : undefined,
-            });
-          }
-        }
-      } else {
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0 && f.stateTimer > 0.1) {
-          f.actionTickTimer = 0.145;
-          const grp = Math.floor(this.time * 2) * 10 + f.id;
-          sound.meow(true);
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技1：🏮 招财爆裂符阵 (抛撒 3 张红金爆裂符咒延时炸樱花金焰!)
+        f.actionHitDone = true;
+        sound.fireWhoosh();
+        const grp = this.nextId++;
+        [115, 215, 315].forEach((off, idx) => {
+          const tx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, f.x + f.facing * off));
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
-            kind: 'meow_wave',
-            x: f.x + f.facing * 52,
-            y: 34,
-            z: f.z,
-            vx: f.facing * 750,
+            kind: 'talisman_bomb',
+            x: tx,
+            y: 52,
+            z: f.z + (idx === 1 ? 0 : idx === 0 ? -36 : 36),
+            vx: 0,
             vy: 0,
             vz: 0,
-            radius: 56,
-            damage: 40,
-            stun: 0.48,
-            knockX: f.facing * 155,
-            launchY: 160,
-            life: 0.96,
+            radius: 130,
+            damage: 86,
+            stun: 0.72,
+            knockX: f.facing * 165,
+            launchY: 420,
+            life: 0.78 + idx * 0.12,
+            delay: 0.34 + idx * 0.12,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#EF4444',
+            rot: 0,
+          });
+        });
+        this.spawnFloat(f.x + f.facing * 160, f.z - 125, '🏮 红金爆裂符阵铺场!!', '#EF4444', 18, true);
+      }
+    } else if (id === 'siamese') {
+      if (isSlide) {
+        // 滑普攻：🧊 绝对零度冰墙 (在对手脚下升起厚重水晶冰墙顶飞冻僵 1.1s!)
+        if (!f.actionHitDone && f.animPhase > 0.22) {
+          f.actionHitDone = true;
+          sound.freezeDingDong();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'ice_wall',
+            x: Math.max(this.arenaXMin + 40, Math.min(this.arenaXMax - 40, f.x + f.facing * 195)),
+            y: 120,
+            z: foe.z,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            radius: 160,
+            damage: 178,
+            stun: 1.1,
+            knockX: f.facing * 110,
+            launchY: 380,
+            life: 0.8,
+            delay: 0.24,
+            grantsBean: true,
+            castGroupId: this.nextId++,
+            color: '#38BDF8',
+            rot: 0,
+          });
+        }
+      } else {
+        // 技1：❄️ 极寒冰霜吐息 (4 根晶莹锋利冰锥齐射!)
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0 && f.stateTimer > 0.1) {
+          f.actionTickTimer = 0.115;
+          sound.freezeDingDong();
+          const grp = Math.floor(this.time * 2) * 10 + f.id;
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'ice_shard',
+            x: f.x + f.facing * 52,
+            y: 34,
+            z: f.z + (Math.random() - 0.5) * 44,
+            vx: f.facing * 820,
+            vy: 0,
+            vz: 0,
+            radius: 44,
+            damage: 58,
+            stun: 0.56,
+            knockX: f.facing * 145,
+            launchY: 185,
+            life: 1.0,
             grantsBean: true,
             castGroupId: grp,
             color: '#38BDF8',
@@ -3606,132 +3854,180 @@ export class DuelEngine {
       }
     } else if (id === 'munchkin') {
       if (isSlide) {
-        // 滑普攻：雪球保龄霸体碾!
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.135;
-          this.spawnDust(f.x - f.facing * 20, f.z, 2);
-          if (Math.abs(foe.x - f.x) < 180 && dz < 100) {
-            const last = f.stateTimer < 0.15;
-            this.applyHit(f, foe, {
-              damage: last ? 48 : 34,
-              knockX: f.facing * (last ? 280 : 100),
-              launchY: last ? 440 : 150,
-              stun: last ? 0.64 : 0.44,
-              heavy: last,
-              isSkill: true,
-              tag: last ? '🎳 雪球全倒!!' : undefined,
-            });
-          }
+        // 滑普攻：🌈 彩虹火箭滑铲!
+        this.vfxList.push({ kind: 'rainbow_trail', x: f.x - f.facing * 32, y: f.z - 16, facing: f.facing, color: '#FACC15', life: 0.24, maxLife: 0.24 });
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 195 && dz < 105) {
+          f.actionHitDone = true;
+          this.spawnRing(foe.x, foe.z - 10, '#F59E0B', 195);
+          this.applyHit(f, foe, {
+            damage: 176,
+            knockX: f.facing * 185,
+            launchY: 475,
+            stun: 0.8,
+            heavy: true,
+            isSkill: true,
+            tag: '🌈 彩虹火箭底盘铲飞!!',
+          });
         }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 98) {
+      } else if (!f.actionHitDone && f.animPhase > 0.22) {
+        // 技1：🦆 黄金巨鸭迫击炮 (连弹 3 次彩虹震波!)
         f.actionHitDone = true;
-        this.spawnRing(foe.x, foe.z - 10, '#F59E0B', 185);
-        this.applyHit(f, foe, {
-          damage: 94,
-          knockX: f.facing * 190,
-          launchY: 465,
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'duck_bomb',
+          x: f.x + f.facing * 44,
+          y: 52,
+          z: f.z,
+          vx: f.facing * 340,
+          vy: 255,
+          vz: 0,
+          radius: 48,
+          damage: 98,
           stun: 0.72,
-          heavy: true,
-          isSkill: true,
-          tag: '🐥 底盘火箭铲飞!!',
+          knockX: f.facing * 175,
+          launchY: 380,
+          life: 2.0,
+          bouncesLeft: 3,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#FACC15',
+          rot: 0,
         });
       }
     } else if (id === 'blackcat') {
       if (isSlide) {
-        // 滑普攻：暗影背刺【真抓取】!
-        if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 滑普攻：🌑 暗影空间背刺【真抓取】!
+        if (!f.actionHitDone && f.animPhase > 0.22) {
           f.actionHitDone = true;
           this.spawnSlashArc(foe.x, foe.z - 38, f.facing, '#A855F7');
-          this.spawnRing(foe.x, foe.z - 22, '#10B981', 170);
-          if (Math.abs(foe.x - f.x) < 195 && dz < 100) {
+          this.spawnRing(foe.x, foe.z - 22, '#10B981', 180);
+          if (Math.abs(foe.x - f.x) < 205 && dz < 105) {
             this.applyHit(f, foe, {
-              damage: 94,
+              damage: 180,
               knockX: f.facing * 175,
-              launchY: 430,
-              stun: 0.74,
+              launchY: 455,
+              stun: 0.82,
               heavy: true,
               isSkill: true,
               isGrab: true,
-              tag: '🟣 暗影背刺破霸体抓取!!',
+              tag: '🟣 暗影背刺【破霸体抓取】!!',
             });
           }
         }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 96) {
+      } else if (!f.actionHitDone && f.animPhase > 0.22) {
+        // 技1：🔮 幽冥鬼火追踪弹 (3 团自动追踪碧绿鬼火!)
         f.actionHitDone = true;
-        this.spawnSlashArc(foe.x, foe.z - 36, f.facing, '#10B981');
-        this.spawnRing(foe.x, foe.z - 22, '#7C3AED', 165);
-        this.applyHit(f, foe, {
-          damage: 88,
-          knockX: f.facing * 185,
-          launchY: 440,
-          stun: 0.66,
-          heavy: true,
-          isSkill: true,
-          tag: '🌑 夜煞影袭斩!!',
+        sound.glitch();
+        const grp = this.nextId++;
+        [-125, 0, 125].forEach((vz) => {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'ghost_fire',
+            x: f.x + f.facing * 44,
+            y: 38,
+            z: f.z,
+            vx: f.facing * 470,
+            vy: 0,
+            vz,
+            radius: 40,
+            damage: 72,
+            stun: 0.62,
+            knockX: f.facing * 135,
+            launchY: 260,
+            life: 1.8,
+            grantsBean: true,
+            castGroupId: grp,
+            color: '#10B981',
+            rot: 0,
+          });
         });
       }
     } else if (id === 'british') {
       if (isSlide) {
-        // 滑普攻：圆肚泰山猛推!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 180 && dz < 102) {
+        // 滑普攻：🛡 爵士铁壁金钟【防反】 (未触发时尾段绅士震退!)
+        if (!f.actionHitDone && f.stateTimer < 0.14) {
           f.actionHitDone = true;
-          this.spawnRing(foe.x, foe.z - 20, '#38BDF8', 195);
-          this.applyHit(f, foe, {
-            damage: 96,
-            knockX: f.facing * 320,
-            launchY: 420,
-            stun: 0.72,
-            heavy: true,
-            isSkill: true,
-            tag: '🎩 圆肚泰山猛推!!',
-          });
+          this.spawnRing(f.x, f.z - 22, '#94A3B8', 200);
+          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.2) < 200) {
+            this.applyHit(f, foe, {
+              damage: 145,
+              knockX: (foe.x >= f.x ? 1 : -1) * 260,
+              launchY: 380,
+              stun: 0.72,
+              heavy: true,
+              isSkill: true,
+              tag: '🎩 皇家金钟气场震退!',
+            });
+          }
         }
-      } else if (!f.actionHitDone && f.stateTimer < 0.14) {
-        // End of parry stance: gentle plush shockwave if nobody hit you!
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技1：☕ 皇家滚烫红茶炮!
         f.actionHitDone = true;
-        this.spawnRing(f.x, f.z - 22, '#94A3B8', 180);
-        if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.2) < 185) {
-          this.applyHit(f, foe, {
-            damage: 72,
-            knockX: (foe.x >= f.x ? 1 : -1) * 230,
-            launchY: 320,
-            stun: 0.62,
-            heavy: true,
-            isSkill: true,
-            tag: '🎩 绅士气场震退!',
-          });
-        }
+        sound.waterBlast();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'tea_stream',
+          x: f.x + f.facing * 52,
+          y: 34,
+          z: f.z,
+          vx: f.facing * 800,
+          vy: 0,
+          vz: 0,
+          radius: 56,
+          damage: 175,
+          stun: 0.82,
+          knockX: f.facing * 245,
+          launchY: 360,
+          life: 1.1,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#D97706',
+          rot: 0,
+        });
       }
     } else if (id === 'bengal') {
       if (isSlide) {
-        // 滑普攻：丛林回旋掠爪 (dash-through pullback)!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 190 && dz < 100) {
+        // 滑普攻：🐆 猎豹极光疾冲!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 200 && dz < 105) {
           f.actionHitDone = true;
           this.spawnSlashArc(foe.x, foe.z - 36, -f.facing as 1 | -1, '#16A34A');
           this.applyHit(f, foe, {
-            damage: 90,
-            knockX: -f.facing * 160,
-            launchY: 445,
-            stun: 0.68,
+            damage: 172,
+            knockX: -f.facing * 175,
+            launchY: 465,
+            stun: 0.78,
             heavy: true,
             isSkill: true,
-            tag: '🐆 丛林回旋掠爪!',
+            tag: '🐆 猎豹极光回拉挑飞!!',
           });
         }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 205 && dz < 102) {
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技1：🌿 狂野荆棘地藤 (340px 翠绿带刺荆棘巨藤抽打拉近!)
         f.actionHitDone = true;
-        this.spawnSlashArc(foe.x, foe.z - 38, f.facing, '#D97706');
-        this.spawnRing(foe.x, foe.z - 20, '#16A34A', 175);
-        this.applyHit(f, foe, {
-          damage: 92,
-          knockX: f.facing * 185,
-          launchY: 440,
-          stun: 0.68,
-          heavy: true,
-          isSkill: true,
-          tag: '🐆 猎豹长矛扑袭!!',
+        sound.windHowl();
+        this.vfxList.push({
+          kind: 'vine_whip',
+          x: f.x + f.facing * 44,
+          y: f.z - 22,
+          facing: f.facing,
+          color: '#16A34A',
+          life: 0.44,
+          maxLife: 0.44,
         });
+        if (dx > -25 && dx < 365 && dz < 120) {
+          this.applyHit(f, foe, {
+            damage: 176,
+            knockX: -f.facing * 220,
+            launchY: 440,
+            stun: 0.85,
+            heavy: true,
+            isSkill: true,
+            tag: '🌿 狂野荆棘巨藤拉近抽飞!!',
+          });
+        }
       }
     }
   }
@@ -3740,174 +4036,210 @@ export class DuelEngine {
     const id = f.breed.id;
     if (id === 'orange') {
       if (isSlide) {
-        // 滑普攻：霸体橘球滚碾!
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.145;
-          if (Math.abs(foe.x - f.x) < 168 && dz < 98) {
-            this.applyHit(f, foe, {
-              damage: 34,
-              knockX: f.facing * 240,
-              launchY: 240,
-              stun: 0.48,
-              heavy: true,
-              isSkill: true,
-            });
-          }
-        }
-      } else if (!f.actionHitDone && f.animPhase > 0.3) {
-        // 饭盆震撼波 (320px 超宽拉近震晕!)
-        f.actionHitDone = true;
-        f.stamina = Math.min(f.maxStamina, f.stamina + 20);
-        sound.gong();
-        this.spawnRing(f.x + f.facing * 125, f.z - 20, '#F59E0B', 260);
-        this.vfxList.push({ kind: 'cat_bowl', x: f.x + f.facing * 105, y: f.z - 12, facing: f.facing, color: '#CBD5E1', life: 0.48, maxLife: 0.48 });
-        this.addTrauma(0.58);
-        if (dx > -45 && dx < 325 && dz < 118) {
+        // 滑普攻：🟣 十斤坐杀【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 178 && dz < 105) {
+          f.actionHitDone = true;
+          this.spawnRing(foe.x, foe.z - 12, '#A855F7', 210);
           this.applyHit(f, foe, {
-            damage: 88,
-            knockX: -f.facing * 210,
-            launchY: 270,
-            stun: 0.9,
+            damage: 185,
+            knockX: f.facing * 155,
+            launchY: 475,
+            stun: 0.85,
             heavy: true,
             isSkill: true,
-            tag: '哐当! 饭盆拉近震晕!',
+            isGrab: true,
+            tag: '🟣 十斤坐杀【破霸体抓取】!!',
           });
+        }
+      } else {
+        // 技2：🌋 岩浆饭盆地震 (地面连续喷发 3 道冲天熔岩火柱!)
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0) {
+          f.actionTickTimer = 0.14;
+          const idx = Math.min(2, Math.floor(f.animPhase * 3));
+          const px = f.x + f.facing * (100 + idx * 96);
+          if (idx === 0) sound.gong();
+          sound.fireWhoosh();
+          this.vfxList.push({ kind: 'magma_pillar', x: px, y: f.z + 6, facing: f.facing, color: '#DC2626', life: 0.5, maxLife: 0.5 });
+          this.addTrauma(0.42);
+          if (!f.actionHitDone && Math.abs(foe.x - px) < 120 && dz < 120) {
+            f.actionHitDone = true;
+            f.stamina = Math.min(f.maxStamina, f.stamina + 20);
+            this.applyHit(f, foe, {
+              damage: 185,
+              knockX: -f.facing * 160,
+              launchY: 500,
+              stun: 0.9,
+              heavy: true,
+              isSkill: true,
+              tag: '🌋 火山岩浆柱冲天喷发!!',
+            });
+          }
         }
       }
     } else if (id === 'cow') {
       if (isSlide) {
-        // 滑普攻：陀螺暴走【真抓取】!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 175 && dz < 98) {
+        // 滑普攻：⚡ 雷电陀螺【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 102) {
           f.actionHitDone = true;
-          this.spawnRing(foe.x, foe.z - 24, '#A855F7', 185);
+          sound.thunderCrack();
+          this.spawnRing(foe.x, foe.z - 24, '#A855F7', 195);
           this.applyHit(f, foe, {
-            damage: 98,
-            knockX: f.facing * 220,
-            launchY: 455,
-            stun: 0.76,
+            damage: 180,
+            knockX: f.facing * 195,
+            launchY: 470,
+            stun: 0.85,
             heavy: true,
             isSkill: true,
             isGrab: true,
-            tag: '🟣 陀螺暴走破霸体抓取!!',
+            tag: '⚡ 雷电陀螺【破霸体抓取】!!',
           });
         }
-      } else {
-        // 4 道宽幅大爪气远距摸奖!
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0 && f.stateTimer > 0.08) {
-          f.actionTickTimer = 0.12;
-          const grp = Math.floor(this.time * 2) * 10 + f.id;
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技2：⚡ 球形闪电风暴 (2 颗追踪高压电球!)
+        f.actionHitDone = true;
+        sound.thunderCrack();
+        const grp = this.nextId++;
+        [-95, 95].forEach((vz) => {
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
-            kind: 'wind_claw',
-            x: f.x + f.facing * 45,
-            y: 30,
-            z: f.z + (Math.random() - 0.5) * 48,
-            vx: f.facing * 710,
+            kind: 'ball_lightning',
+            x: f.x + f.facing * 48,
+            y: 36,
+            z: f.z,
+            vx: f.facing * 450,
             vy: 0,
-            vz: 0,
-            radius: 40,
-            damage: 34,
-            stun: 0.44,
-            knockX: f.facing * 125,
-            launchY: 130,
-            life: 0.98,
+            vz,
+            radius: 44,
+            damage: 102,
+            stun: 0.75,
+            knockX: f.facing * 155,
+            launchY: 320,
+            life: 1.85,
             grantsBean: true,
             castGroupId: grp,
             color: '#38BDF8',
             rot: 0,
           });
-        }
+        });
       }
     } else if (id === 'mainecoon') {
       if (isSlide) {
-        // 滑普攻：巨尾横扫砸地 (360° 超大Y轴)!
-        if (!f.actionHitDone && f.animPhase > 0.3) {
+        // 滑普攻：🦁 狮王哈气震碎波 (震飞+清空全场敌方弹道!)
+        if (!f.actionHitDone && f.animPhase > 0.28) {
           f.actionHitDone = true;
-          this.spawnRing(f.x, f.z - 18, '#DC2626', 240);
-          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.1) < 235) {
+          sound.rockSmash();
+          this.spawnRing(f.x + f.facing * 115, f.z - 28, '#DC2626', 270);
+          this.projectiles = this.projectiles.filter((p) => p.owner === f.id);
+          if (dx > -40 && dx < 310 && dz < 125) {
             this.applyHit(f, foe, {
-              damage: 96,
-              knockX: (foe.x >= f.x ? 1 : -1) * 290,
-              launchY: 440,
-              stun: 0.72,
+              damage: 175,
+              knockX: f.facing * 360,
+              launchY: 420,
+              stun: 0.82,
               heavy: true,
               isSkill: true,
-              tag: '🦁 巨尾 360° 横扫!!',
+              tag: '🦁 狮王怒吼震碎全场弹道!!',
             });
           }
         }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 172 && dz < 100) {
-        // 百兽猫王抱摔【破霸体真抓取】!
+      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 105) {
+        // 技2：🦁 百兽猫王抱摔【破霸体真抓取】!
         f.actionHitDone = true;
-        this.spawnRing(foe.x, foe.z - 10, '#A855F7', 215);
-        this.addTrauma(0.75);
+        sound.rockSmash();
+        this.spawnRing(foe.x, foe.z - 10, '#A855F7', 235);
+        this.vfxList.push({ kind: 'rock_spike', x: foe.x, y: foe.z + 6, facing: f.facing, color: '#78716C', life: 0.45, maxLife: 0.45 });
+        this.addTrauma(0.8);
         this.applyHit(f, foe, {
-          damage: 108,
-          knockX: f.facing * 200,
-          launchY: 520,
-          stun: 0.82,
+          damage: 198,
+          knockX: f.facing * 185,
+          launchY: 530,
+          stun: 0.9,
           heavy: true,
           isSkill: true,
           isGrab: true,
-          tag: '🟣 霸王猫王抱摔【破霸体抓取】!!',
+          tag: '🟣 霸王猫王抱摔砸裂大地!!',
         });
       }
     } else if (id === 'ragdoll') {
-      if (isSlide || (!f.actionHitDone && f.stateTimer < 0.14)) {
-        // Instant burst on Slide-PA, OR automatic pink static ring at end of parry stance!
-        if (!f.actionHitDone && (isSlide ? f.animPhase > 0.22 : true)) {
+      if (isSlide) {
+        // 滑普攻：水镜结界防反 (未被打则尾段爆出水花环!)
+        if (!f.actionHitDone && f.stateTimer < 0.14) {
           f.actionHitDone = true;
-          this.spawnRing(f.x, f.z - 25, '#EC4899', 245);
+          sound.waterBlast();
+          this.spawnRing(f.x, f.z - 22, '#38BDF8', 245);
           if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 245) {
             this.applyHit(f, foe, {
-              damage: isSlide ? 104 : 84,
-              knockX: (foe.x >= f.x ? 1 : -1) * 340,
-              launchY: 360,
-              stun: 0.72,
+              damage: 155,
+              knockX: (foe.x >= f.x ? 1 : -1) * 320,
+              launchY: 410,
+              stun: 0.78,
               heavy: true,
               isSkill: true,
-              tag: '🎀 仙女粉色静电环!!',
+              tag: '🌊 水镜破浪环震飞!',
             });
           }
         }
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技2：🌊 惊涛骇浪海啸!
+        f.actionHitDone = true;
+        sound.waterBlast();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'tsunami_wave',
+          x: f.x + f.facing * 80,
+          y: 10,
+          z: f.z,
+          vx: f.facing * 480,
+          vy: 0,
+          vz: 0,
+          radius: 145,
+          damage: 68,
+          stun: 0.72,
+          knockX: f.facing * 200,
+          launchY: 360,
+          life: 1.4,
+          tickTimer: 0.05,
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#0284C7',
+          rot: 0,
+        });
       }
     } else if (id === 'tabby') {
       if (isSlide) {
-        // 滑普攻：直接突进五连百烈快爪!
-        f.actionTickTimer -= dt;
-        if (f.actionTickTimer <= 0) {
-          f.actionTickTimer = 0.085;
-          this.spawnSlashArc(f.x + f.facing * 72, f.z - 34 + (Math.random() - 0.5) * 34, f.facing, '#10B981');
-          if (dx > -30 && dx < 192 && dz < 95) {
-            const last = f.stateTimer < 0.12;
-            this.applyHit(f, foe, {
-              damage: last ? 38 : 21,
-              knockX: f.facing * (last ? 225 : 68),
-              launchY: last ? 445 : 110,
-              stun: 0.46,
-              heavy: last,
-              isSkill: true,
-              tag: last ? '🔥 百烈挑飞!' : undefined,
-            });
-          }
-        }
-      } else if (!f.actionHitDone && f.stateTimer < 0.14) {
-        // End of Wing Chun parry stance: quick counter lunge if nobody hit you!
-        f.actionHitDone = true;
-        f.vx = f.facing * 420;
-        this.spawnSlashArc(f.x + f.facing * 72, f.z - 34, f.facing, '#10B981');
-        if (dx > -30 && dx < 225 && dz < 100) {
+        // 滑普攻：🟣 铁山靠【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 102) {
+          f.actionHitDone = true;
+          this.spawnRing(foe.x, foe.z - 26, '#A855F7', 195);
           this.applyHit(f, foe, {
-            damage: 80,
-            knockX: f.facing * 230,
-            launchY: 420,
-            stun: 0.66,
+            damage: 182,
+            knockX: f.facing * 165,
+            launchY: 485,
+            stun: 0.85,
             heavy: true,
             isSkill: true,
-            tag: '🐾 咏春化劲回马掌!',
+            isGrab: true,
+            tag: '🟣 铁山靠【破霸体抓取】!!',
+          });
+        }
+      } else if (!f.actionHitDone && f.stateTimer < 0.14) {
+        // End of Tai Chi Wind parry stance: quick counter lunge if nobody hit you!
+        f.actionHitDone = true;
+        f.vx = f.facing * 420;
+        sound.windHowl();
+        this.spawnSlashArc(f.x + f.facing * 72, f.z - 34, f.facing, '#10B981');
+        if (dx > -30 && dx < 240 && dz < 105) {
+          this.applyHit(f, foe, {
+            damage: 148,
+            knockX: f.facing * 215,
+            launchY: 430,
+            stun: 0.76,
+            heavy: true,
+            isSkill: true,
+            tag: '🌪 咏春太极风劲反掌!',
           });
         }
       }
@@ -3916,14 +4248,15 @@ export class DuelEngine {
         // 滑普攻：近身沙漠金柱护体!
         if (!f.actionHitDone && f.animPhase > 0.25) {
           f.actionHitDone = true;
-          this.spawnRing(f.x, f.z - 14, '#F59E0B', 225);
-          this.vfxList.push({ kind: 'sand_pillar', x: f.x, y: f.z + 4, facing: f.facing, color: '#F59E0B', life: 0.45, maxLife: 0.45 });
-          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 225) {
+          sound.rockSmash();
+          this.spawnRing(f.x, f.z - 14, '#F59E0B', 240);
+          this.vfxList.push({ kind: 'sand_pillar', x: f.x, y: f.z + 4, facing: f.facing, color: '#F59E0B', life: 0.48, maxLife: 0.48 });
+          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 240) {
             this.applyHit(f, foe, {
-              damage: 94,
+              damage: 176,
               knockX: (foe.x >= f.x ? 1 : -1) * 280,
-              launchY: 465,
-              stun: 0.72,
+              launchY: 480,
+              stun: 0.82,
               heavy: true,
               isSkill: true,
               tag: '🏜 黄金沙暴护体!!',
@@ -3931,7 +4264,7 @@ export class DuelEngine {
           }
         }
       } else if (!f.actionHitDone && f.animPhase > 0.26) {
-        // 圣甲虫法老石棺【远程破霸体真抓取】!
+        // 技2：⚱ 圣甲虫法老石棺【远程破霸体真抓取】!
         f.actionHitDone = true;
         this.projectiles.push({
           id: this.nextId++,
@@ -3943,93 +4276,88 @@ export class DuelEngine {
           vx: 0,
           vy: 0,
           vz: 0,
-          radius: 155,
-          damage: 96,
-          stun: 0.92,
+          radius: 160,
+          damage: 182,
+          stun: 0.96,
           knockX: f.facing * 150,
-          launchY: 420,
+          launchY: 430,
           life: 0.95,
-          delay: 0.42,
+          delay: 0.4,
           isGrab: true,
           grantsBean: true,
           castGroupId: this.nextId++,
           color: '#EAB308',
           rot: 0,
         });
-        this.spawnFloat(foe.x, foe.z - 138, '⚱ 法老石棺【破霸体封印】锁定!', '#EAB308', 17, true);
+        this.spawnFloat(foe.x, foe.z - 138, '⚱ 法老石棺【破霸体封印】锁定!', '#EAB308', 18, true);
       }
     } else if (id === 'calico') {
       if (isSlide) {
-        // End of Calico gold-shield parry stance -> coin burst!
+        // 滑普攻：招财金盾防反尾段爆金币!
         if (!f.actionHitDone && f.stateTimer < 0.14) {
           f.actionHitDone = true;
-          this.spawnRing(f.x, f.z - 22, '#FACC15', 210);
-          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 210) {
+          this.spawnRing(f.x, f.z - 22, '#FACC15', 225);
+          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.15) < 225) {
             this.applyHit(f, foe, {
-              damage: 80,
+              damage: 150,
               knockX: (foe.x >= f.x ? 1 : -1) * 260,
-              launchY: 380,
-              stun: 0.65,
+              launchY: 400,
+              stun: 0.74,
               heavy: true,
               isSkill: true,
-              tag: '🪙 招财金盾反震!',
+              tag: '🪙 招财金盾爆金币反震!',
             });
           }
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.25) {
-        // 5 枚大Y轴扇形招财金币摸奖!
-        f.actionHitDone = true;
-        const grp = this.nextId++;
-        [-155, -78, 0, 78, 155].forEach((vz) => {
-          this.projectiles.push({
-            id: this.nextId++,
-            owner: f.id,
-            kind: 'lucky_coin',
-            x: f.x + f.facing * 48,
-            y: 34,
-            z: f.z,
-            vx: f.facing * 650,
-            vy: 0,
-            vz,
-            radius: 36,
-            damage: 38,
-            stun: 0.5,
-            knockX: f.facing * 145,
-            launchY: 185,
-            life: 1.38,
-            grantsBean: true,
-            castGroupId: grp,
-            color: '#FACC15',
-            rot: 0,
-          });
-        });
-        sound.uiClick(880);
+      } else {
+        // 技2：🌸 樱花风暴结界 (粉金樱花旋风连续吸附浮空!)
+        f.actionTickTimer -= dt;
+        if (f.actionTickTimer <= 0) {
+          f.actionTickTimer = 0.15;
+          sound.windHowl();
+          this.vfxList.push({ kind: 'sakura_vortex', x: f.x, y: f.z - 22, facing: f.facing, color: '#EC4899', life: 0.36, maxLife: 0.36 });
+          if (Math.hypot(foe.x - f.x, (foe.z - f.z) * 1.1) < 265) {
+            const last = f.stateTimer < 0.18;
+            const pull = f.x >= foe.x ? 1 : -1;
+            this.applyHit(f, foe, {
+              damage: last ? 76 : 54,
+              knockX: pull * (last ? -180 : 120),
+              launchY: last ? 465 : 220,
+              stun: last ? 0.8 : 0.52,
+              heavy: last,
+              isSkill: true,
+              tag: last ? '🌸 樱花风暴漫天绽放!!' : undefined,
+            });
+          }
+        }
       }
     } else if (id === 'siamese') {
       if (isSlide) {
-        // 滑普攻：焦炭扑脸【破霸体抓取】!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 175 && dz < 98) {
+        // 滑普攻：❄️ 焦炭冰爪【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 102) {
           f.actionHitDone = true;
-          foe.slowTimer = Math.max(foe.slowTimer, 2.4);
+          sound.freezeDingDong();
+          foe.frostTimer = Math.max(foe.frostTimer, 2.6);
           this.spawnSmoke(foe.x, foe.z - 28, 7);
-          this.spawnRing(foe.x, foe.z - 22, '#A855F7', 180);
+          this.spawnRing(foe.x, foe.z - 22, '#38BDF8', 195);
           this.applyHit(f, foe, {
-            damage: 98,
+            damage: 182,
             knockX: f.facing * 175,
-            launchY: 455,
-            stun: 0.78,
+            launchY: 465,
+            stun: 0.86,
             heavy: true,
             isSkill: true,
             isGrab: true,
-            tag: '🟣 焦炭扑脸糊煤【抓取】!!',
+            tag: '🟣 焦炭冰爪【破霸体抓取】!!',
           });
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.26) {
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技2：🔊 蓝焰高爆煤球炸弹!
         f.actionHitDone = true;
         const grp = this.nextId++;
         [
-          { spd: 270, vy: 275 },
-          { spd: 485, vy: 295 },
+          { spd: 280, vy: 285 },
+          { spd: 510, vy: 300 },
         ].forEach(({ spd, vy }) => {
           this.projectiles.push({
             id: this.nextId++,
@@ -4041,70 +4369,78 @@ export class DuelEngine {
             vx: f.facing * spd,
             vy,
             vz: 0,
-            radius: 44,
-            damage: 60,
-            stun: 0.66,
-            knockX: f.facing * 170,
-            launchY: 375,
-            life: 1.48,
+            radius: 48,
+            damage: 112,
+            stun: 0.74,
+            knockX: f.facing * 175,
+            launchY: 410,
+            life: 1.5,
             grantsBean: true,
             castGroupId: grp,
-            color: '#292524',
+            color: '#0EA5E9',
             rot: 0,
           });
         });
-        sound.swipe(0.8);
+        sound.fireWhoosh();
       }
     } else if (id === 'munchkin') {
       if (isSlide) {
-        // 滑普攻：鸭头空袭【破霸体抓取】!
-        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 175 && dz < 98) {
+        // 滑普攻：🦆 鸭头空袭【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 102) {
           f.actionHitDone = true;
           sound.duckQuack();
-          this.spawnRing(foe.x, foe.z - 22, '#A855F7', 180);
+          this.spawnRing(foe.x, foe.z - 22, '#A855F7', 195);
           this.applyHit(f, foe, {
-            damage: 98,
+            damage: 182,
             knockX: f.facing * 175,
-            launchY: 465,
-            stun: 0.78,
+            launchY: 475,
+            stun: 0.85,
             heavy: true,
             isSkill: true,
             isGrab: true,
             tag: '🟣 鸭头空袭【破霸体抱摔】!!',
           });
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+      } else if (!f.actionHitDone && f.animPhase > 0.22) {
+        // 技2：🌟 天降星星糖流星雨 (4 颗拖彩尾大星星从天轰炸!)
         f.actionHitDone = true;
-        this.projectiles.push({
-          id: this.nextId++,
-          owner: f.id,
-          kind: 'duck_bomb',
-          x: f.x + f.facing * 42,
-          y: 48,
-          z: f.z,
-          vx: f.facing * 320,
-          vy: 245,
-          vz: 0,
-          radius: 42,
-          damage: 70,
-          stun: 0.64,
-          knockX: f.facing * 175,
-          launchY: 350,
-          life: 1.95,
-          bouncesLeft: 3,
-          grantsBean: true,
-          castGroupId: this.nextId++,
-          color: '#FACC15',
-          rot: 0,
+        sound.swordRing();
+        const grp = this.nextId++;
+        [-115, -38, 38, 115].forEach((ox, idx) => {
+          const sx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, foe.x + ox));
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.id,
+            kind: 'star_meteor',
+            x: sx,
+            y: 260,
+            z: foe.z + (idx % 2 === 0 ? -24 : 24),
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            radius: 130,
+            damage: 74,
+            stun: 0.7,
+            knockX: f.facing * 125,
+            launchY: 420,
+            life: 0.7 + idx * 0.12,
+            delay: 0.28 + idx * 0.12,
+            grantsBean: true,
+            castGroupId: grp,
+            color: idx % 2 === 0 ? '#F472B6' : '#FACC15',
+            rot: 0,
+          });
         });
+        this.spawnFloat(foe.x, foe.z - 140, '🌟 星星糖流星雨轰炸!!', '#F472B6', 18, true);
       }
     } else if (id === 'blackcat') {
       if (isSlide) {
-        // 滑普攻：三连翡翠暗影手里剑大 Y 轴摸奖!
+        // 滑普攻：三连翡翠月刃影镖!
         if (!f.actionHitDone && f.animPhase > 0.22) {
           f.actionHitDone = true;
+          sound.swordRing();
           const grp = this.nextId++;
-          [-110, 0, 110].forEach((vz) => {
+          [-120, 0, 120].forEach((vz) => {
             this.projectiles.push({
               id: this.nextId++,
               owner: f.id,
@@ -4112,15 +4448,15 @@ export class DuelEngine {
               x: f.x + f.facing * 48,
               y: 34,
               z: f.z,
-              vx: f.facing * 760,
+              vx: f.facing * 790,
               vy: 0,
               vz,
-              radius: 36,
-              damage: 38,
-              stun: 0.48,
+              radius: 40,
+              damage: 70,
+              stun: 0.56,
               knockX: f.facing * 145,
-              launchY: 165,
-              life: 1.15,
+              launchY: 220,
+              life: 1.18,
               grantsBean: true,
               castGroupId: grp,
               color: '#10B981',
@@ -4128,200 +4464,213 @@ export class DuelEngine {
             });
           });
         }
-      } else if (!f.actionHitDone && f.animPhase > 0.26) {
-        // 黑灯厄运爪阵!
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技2：🕳 暗影黑洞引力阵 (强吸对手向中心 + 破霸体暗影爆发!)
         f.actionHitDone = true;
+        sound.glitch();
         this.projectiles.push({
           id: this.nextId++,
           owner: f.id,
-          kind: 'shadow_trap',
+          kind: 'black_hole',
           x: foe.x,
           y: 120,
           z: foe.z,
           vx: 0,
           vy: 0,
           vz: 0,
-          radius: 148,
-          damage: 90,
-          stun: 0.72,
-          knockX: f.facing * 165,
-          launchY: 410,
-          life: 0.92,
-          delay: 0.4,
+          radius: 175,
+          damage: 182,
+          stun: 0.9,
+          knockX: f.facing * 145,
+          launchY: 460,
+          life: 1.05,
+          delay: 0.48,
           isGrab: true,
           grantsBean: true,
           castGroupId: this.nextId++,
           color: '#7C3AED',
           rot: 0,
         });
-        this.spawnFloat(foe.x, foe.z - 135, '🌑 黑灯厄运爪阵【破霸体】锁定!', '#A855F7', 16, true);
+        this.spawnFloat(foe.x, foe.z - 140, '🕳 暗影黑洞强引力吞噬!!', '#A855F7', 18, true);
       }
     } else if (id === 'british') {
       if (isSlide) {
-        // 滑普攻：绅士银月气波 (290px 超宽摸奖)!
-        if (!f.actionHitDone && f.animPhase > 0.26) {
+        // 滑普攻：🟣 皇家肥宅抱压【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 105) {
           f.actionHitDone = true;
+          this.spawnRing(foe.x, foe.z - 14, '#A855F7', 215);
+          this.addTrauma(0.72);
+          this.applyHit(f, foe, {
+            damage: 185,
+            knockX: f.facing * 175,
+            launchY: 495,
+            stun: 0.88,
+            heavy: true,
+            isSkill: true,
+            isGrab: true,
+            tag: '🟣 皇家肥宅抱压【破霸体抓取】!!',
+          });
+        }
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技2：⚔ 圣光皇冠剑阵 (3 把金银骑士光剑从天齐刺!)
+        f.actionHitDone = true;
+        sound.swordRing();
+        const grp = this.nextId++;
+        [-75, 0, 75].forEach((ox, idx) => {
+          const sx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, foe.x + ox));
           this.projectiles.push({
             id: this.nextId++,
             owner: f.id,
-            kind: 'silver_wave',
-            x: f.x + f.facing * 52,
-            y: 34,
-            z: f.z,
-            vx: f.facing * 720,
+            kind: 'royal_sword',
+            x: sx,
+            y: 240,
+            z: foe.z + (idx === 1 ? 0 : idx === 0 ? -24 : 24),
+            vx: 0,
             vy: 0,
             vz: 0,
-            radius: 58,
-            damage: 90,
-            stun: 0.66,
-            knockX: f.facing * 205,
-            launchY: 260,
-            life: 1.15,
+            radius: 130,
+            damage: 86,
+            stun: 0.88,
+            knockX: f.facing * 95,
+            launchY: 360,
+            life: 0.82 + idx * 0.08,
+            delay: 0.34 + idx * 0.08,
+            isGrab: true,
             grantsBean: true,
-            castGroupId: this.nextId++,
-            color: '#38BDF8',
+            castGroupId: grp,
+            color: '#FACC15',
             rot: 0,
           });
-        }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 178 && dz < 102) {
-        // 皇家肥宅压制【破霸体真抓取】!
-        f.actionHitDone = true;
-        this.spawnRing(foe.x, foe.z - 14, '#A855F7', 205);
-        this.addTrauma(0.7);
-        this.applyHit(f, foe, {
-          damage: 104,
-          knockX: f.facing * 175,
-          launchY: 485,
-          stun: 0.82,
-          heavy: true,
-          isSkill: true,
-          isGrab: true,
-          tag: '🟣 皇家肥宅抱压【破霸体抓取】!!',
         });
+        this.spawnFloat(foe.x, foe.z - 140, '⚔ 皇家圣光剑阵从天齐刺!!', '#FACC15', 18, true);
       }
     } else if (id === 'bengal') {
       if (isSlide) {
-        // 滑普攻：双叉豹纹裂空波!
-        if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 滑普攻：🐆 丛林锁喉扑咬【破霸体抓取】!
+        if (!f.actionHitDone && Math.abs(foe.x - f.x) < 190 && dz < 105) {
           f.actionHitDone = true;
-          const grp = this.nextId++;
-          [-95, 95].forEach((vz) => {
-            this.projectiles.push({
-              id: this.nextId++,
-              owner: f.id,
-              kind: 'leopard_slash',
-              x: f.x + f.facing * 48,
-              y: 34,
-              z: f.z,
-              vx: f.facing * 760,
-              vy: 0,
-              vz,
-              radius: 44,
-              damage: 54,
-              stun: 0.56,
-              knockX: f.facing * 165,
-              launchY: 220,
-              life: 1.15,
-              grantsBean: true,
-              castGroupId: grp,
-              color: '#16A34A',
-              rot: 0,
-            });
+          this.spawnRing(foe.x, foe.z - 22, '#A855F7', 210);
+          this.spawnSlashArc(foe.x, foe.z - 38, f.facing, '#16A34A');
+          this.addTrauma(0.7);
+          this.applyHit(f, foe, {
+            damage: 186,
+            knockX: f.facing * 185,
+            launchY: 495,
+            stun: 0.86,
+            heavy: true,
+            isSkill: true,
+            isGrab: true,
+            tag: '🟣 丛林锁喉扑咬【破霸体抓取】!!',
           });
         }
-      } else if (!f.actionHitDone && Math.abs(foe.x - f.x) < 185 && dz < 100) {
-        // 丛林锁喉扑咬【破霸体真抓取】!
+      } else if (!f.actionHitDone && f.animPhase > 0.24) {
+        // 技2：☠️ 猛毒荆棘孢子花【破霸体藤蔓缠绕抓取】!
         f.actionHitDone = true;
-        this.spawnRing(foe.x, foe.z - 22, '#A855F7', 200);
-        this.spawnSlashArc(foe.x, foe.z - 38, f.facing, '#16A34A');
-        this.addTrauma(0.68);
-        this.applyHit(f, foe, {
-          damage: 106,
-          knockX: f.facing * 190,
-          launchY: 485,
-          stun: 0.82,
-          heavy: true,
-          isSkill: true,
+        sound.catnipFizz();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'venom_flower',
+          x: foe.x,
+          y: 120,
+          z: foe.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          radius: 165,
+          damage: 182,
+          stun: 0.92,
+          knockX: f.facing * 135,
+          launchY: 440,
+          life: 0.92,
+          delay: 0.36,
           isGrab: true,
-          tag: '🟣 丛林锁喉扑咬【破霸体抓取】!!',
+          grantsBean: true,
+          castGroupId: this.nextId++,
+          color: '#16A34A',
+          rot: 0,
         });
+        this.spawnFloat(foe.x, foe.z - 140, '☠️ 猛毒荆棘孢子花破土缠绕!!', '#22C55E', 18, true);
       }
     }
   }
 
   private runComboSkillLogic(f: Fighter, foe: Fighter, _dx: number, dz: number, dt: number): void {
-    // 🔥 技能1 + 技能2 联动组合技 (All 12 Cats! High impact, wide range, armor-break & +1.5 bean!)
+    // 🔥 技能划技能 联动组合技 (All 12 Cats! Elemental spectacle + High Burst ~280-320 dmg + Armor Break + +1.5 Bean!)
     const id = f.breed.id;
     f.actionTickTimer -= dt;
     if (f.actionTickTimer <= 0) {
       f.actionTickTimer = 0.16;
       const isFinal = f.stateTimer < 0.18;
-      this.spawnRing(f.x + f.facing * 65, f.z - 22, isFinal ? '#FACC15' : f.breed.skill1.accent, isFinal ? 255 : 175);
+      this.spawnRing(f.x + f.facing * 70, f.z - 22, isFinal ? '#FACC15' : f.breed.skill1.accent, isFinal ? 280 : 185);
       if (isFinal) {
-        // Extra fusion projectiles for ranged/hybrid cats!
-        if (id === 'calico') {
-          const grp = this.nextId++;
-          [-160, -80, 0, 80, 160].forEach((vz) => {
-            this.projectiles.push({
-              id: this.nextId++,
-              owner: f.id,
-              kind: 'lucky_coin',
-              x: f.x + f.facing * 45,
-              y: 34,
-              z: f.z,
-              vx: f.facing * 690,
-              vy: 0,
-              vz,
-              radius: 38,
-              damage: 34,
-              stun: 0.5,
-              knockX: f.facing * 170,
-              launchY: 220,
-              life: 1.25,
-              castGroupId: grp,
-              color: '#FACC15',
-              rot: 0,
-            });
+        if (id === 'orange') {
+          sound.fireWhoosh();
+          this.vfxList.push({ kind: 'flame_breath', x: f.x + f.facing * 52, y: f.z - 36, facing: f.facing, color: '#EA580C', life: 0.36, maxLife: 0.36 });
+          [-95, 0, 95].forEach((ox) => {
+            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lava_meteor', x: foe.x + ox, y: 260, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 155, damage: 90, stun: 0.85, knockX: f.facing * 175, launchY: 480, life: 0.72, delay: 0.25, isGrab: true, color: '#EA580C', rot: 0 });
+          });
+        } else if (id === 'cow') {
+          sound.thunderCrack();
+          [-120, -60, 0, 60, 120].forEach((ox, idx) => {
+            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'sky_thunder', x: foe.x + ox, y: 180, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 130, damage: 70, stun: 0.85, knockX: f.facing * 120, launchY: 420, life: 0.55 + idx * 0.08, delay: 0.14 + idx * 0.08, color: '#38BDF8', rot: 0 });
+          });
+        } else if (id === 'mainecoon') {
+          sound.rockSmash();
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'boulder_proj', x: f.x + f.facing * 55, y: 44, z: f.z, vx: f.facing * 680, vy: 150, vz: 0, radius: 64, damage: 130, stun: 0.9, knockX: f.facing * 280, launchY: 510, life: 1.3, isGrab: true, color: '#78716C', rot: 0 });
+        } else if (id === 'ragdoll') {
+          sound.waterBlast();
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tsunami_wave', x: f.x + f.facing * 65, y: 10, z: f.z, vx: f.facing * 520, vy: 0, vz: 0, radius: 175, damage: 85, stun: 0.8, knockX: f.facing * 220, launchY: 440, life: 1.35, tickTimer: 0.05, isGrab: true, color: '#0EA5E9', rot: 0 });
+        } else if (id === 'tabby') {
+          sound.windHowl();
+          [-55, 55].forEach((oz) => {
+            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'tornado_proj', x: f.x + f.facing * 65, y: 10, z: f.z + oz, vx: f.facing * 400, vy: 0, vz: 0, radius: 140, damage: 70, stun: 0.75, knockX: f.facing * 145, launchY: 450, life: 1.35, tickTimer: 0.05, color: '#10B981', rot: 0 });
           });
         } else if (id === 'sphynx') {
-          this.projectiles.push({
-            id: this.nextId++,
-            owner: f.id,
-            kind: 'pharaoh_beam',
-            x: f.x + f.facing * 52,
-            y: 36,
-            z: f.z,
-            vx: f.facing * 980,
-            vy: 0,
-            vz: 0,
-            radius: 64,
-            damage: 88,
-            stun: 1.0,
-            knockX: f.facing * 120,
-            launchY: 240,
-            life: 0.95,
-            isGrab: true,
-            color: '#FACC15',
-            rot: 0,
+          sound.swordRing();
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'pharaoh_beam', x: f.x + f.facing * 52, y: 36, z: f.z, vx: f.facing * 1020, vy: 0, vz: 0, radius: 68, damage: 145, stun: 1.05, knockX: f.facing * 120, launchY: 240, life: 0.95, isGrab: true, color: '#FACC15', rot: 0 });
+        } else if (id === 'calico') {
+          this.vfxList.push({ kind: 'sakura_vortex', x: f.x, y: f.z - 22, facing: f.facing, color: '#EC4899', life: 0.55, maxLife: 0.55 });
+          [-160, -80, 0, 80, 160].forEach((vz) => {
+            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'lucky_coin', x: f.x + f.facing * 45, y: 34, z: f.z, vx: f.facing * 700, vy: 0, vz, radius: 42, damage: 55, stun: 0.58, knockX: f.facing * 170, launchY: 240, life: 1.25, color: '#FACC15', rot: 0 });
           });
+        } else if (id === 'siamese') {
+          sound.freezeDingDong();
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'ice_wall', x: foe.x, y: 120, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 175, damage: 135, stun: 1.25, knockX: f.facing * 120, launchY: 420, life: 0.75, delay: 0.2, isGrab: true, color: '#38BDF8', rot: 0 });
+        } else if (id === 'munchkin') {
+          sound.duckQuack();
+          [-90, 0, 90].forEach((ox, idx) => {
+            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'star_meteor', x: foe.x + ox, y: 260, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 140, damage: 85, stun: 0.75, knockX: f.facing * 150, launchY: 450, life: 0.65 + idx * 0.1, delay: 0.2 + idx * 0.1, color: '#F472B6', rot: 0 });
+          });
+        } else if (id === 'blackcat') {
+          sound.glitch();
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'black_hole', x: foe.x, y: 120, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 205, damage: 155, stun: 0.95, knockX: f.facing * 165, launchY: 490, life: 0.95, delay: 0.38, isGrab: true, color: '#7C3AED', rot: 0 });
         } else if (id === 'british') {
-          const heal = 140;
+          const heal = 180;
           f.hp = Math.min(f.maxHp, f.hp + heal);
-          this.spawnFloat(f.x, f.z - 120, `🎩 皇家组合技回血 +${heal}HP!`, '#4ADE80', 17, true);
+          sound.swordRing();
+          this.spawnFloat(f.x, f.z - 125, `🎩 皇家组合技回血 +${heal}HP!`, '#4ADE80', 18, true);
+          [-110, -55, 0, 55, 110].forEach((ox, idx) => {
+            this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'royal_sword', x: foe.x + ox, y: 240, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 125, damage: 72, stun: 0.85, knockX: f.facing * 110, launchY: 420, life: 0.75 + idx * 0.06, delay: 0.25 + idx * 0.06, isGrab: true, color: '#FACC15', rot: 0 });
+          });
+        } else if (id === 'bengal') {
+          sound.windHowl();
+          this.vfxList.push({ kind: 'vine_whip', x: f.x + f.facing * 44, y: f.z - 22, facing: f.facing, color: '#16A34A', life: 0.5, maxLife: 0.5 });
+          this.projectiles.push({ id: this.nextId++, owner: f.id, kind: 'venom_flower', x: foe.x, y: 120, z: foe.z, vx: 0, vy: 0, vz: 0, radius: 185, damage: 145, stun: 0.95, knockX: f.facing * 150, launchY: 480, life: 0.82, delay: 0.26, isGrab: true, color: '#16A34A', rot: 0 });
         }
       }
-      if (Math.abs(foe.x - f.x) < 285 && dz < 125) {
+      if (Math.abs(foe.x - f.x) < 305 && dz < 130) {
         if (!f.skillChakraGranted) {
           f.skillChakraGranted = true;
           f.chakra = Math.min(MAX_CHAKRA, f.chakra + 1.5);
           this.statsOf(f.id).beansFarmed += 1;
-          this.spawnFloat(f.x, f.z - 138, '🔥 组合技命中 +1.5豆!!', '#FEF08A', 18, true);
+          this.spawnFloat(f.x, f.z - 138, '🔥 组合技命中 +1.5豆!!', '#FEF08A', 19, true);
         }
         this.applyHit(f, foe, {
-          damage: isFinal ? 84 : 42,
+          damage: isFinal ? 132 : 66,
           knockX: f.facing * (isFinal ? 255 : 95),
-          launchY: isFinal ? 510 : 210,
-          stun: isFinal ? 0.84 : 0.48,
+          launchY: isFinal ? 520 : 210,
+          stun: isFinal ? 0.88 : 0.52,
           heavy: isFinal,
           isGrab: isFinal,
           tag: isFinal ? `🔥 ${f.breed.comboSkillName}!!` : undefined,
@@ -4494,13 +4843,13 @@ export class DuelEngine {
         });
       }
 
-      this.spawnRing(foe.x, foe.z - 25, f.breed.ultimate.accent, isFinal ? 275 : 150);
-      if (dist < 510) {
+      this.spawnRing(foe.x, foe.z - 25, f.breed.ultimate.accent, isFinal ? 285 : 155);
+      if (dist < 520) {
         this.applyHit(f, foe, {
-          damage: isFinal ? 124 : 49,
+          damage: isFinal ? 175 : 74,
           knockX: f.facing * (isFinal ? 460 : 38),
           launchY: isFinal ? 520 : 195,
-          stun: isFinal ? 0.9 : 0.4,
+          stun: isFinal ? 0.92 : 0.44,
           heavy: isFinal,
           isUlt: true,
           isUltFinal: isFinal,
@@ -4565,26 +4914,77 @@ export class DuelEngine {
     );
 
     if (kind === 'cucumber_rain') {
-      [-130, 0, 130].forEach((ox, idx) => {
+      // Buffed: 5 giant cucumbers raining across wide X/Z!
+      [-185, -92, 0, 92, 185].forEach((ox, idx) => {
         const cx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, foe.x + ox));
-        const cz = Math.max(this.arenaZMin + 15, Math.min(this.arenaZMax - 15, foe.z + (idx === 1 ? -32 : 34)));
+        const cz = Math.max(this.arenaZMin + 15, Math.min(this.arenaZMax - 15, foe.z + (idx % 2 === 0 ? -36 : 36)));
         this.summons.push({
           id: this.nextId++,
           owner: f.id,
           kind: 'cucumber_rain',
           x: cx,
-          y: 350 + idx * 55,
+          y: 320 + idx * 48,
           z: cz,
           vx: 0,
           facing: f.facing,
-          life: 1.6,
-          maxLife: 1.6,
+          life: 1.75,
+          maxLife: 1.75,
           state: 'active',
           timer: 0,
           biteTick: 0,
           hitTargets: new Set(),
         });
       });
+      return;
+    }
+
+    if (kind === 'box_drop') {
+      // Buffed: 5 heavy parcel boxes carpet-bombing wide area + 2.2s stun!
+      [-180, -90, 0, 90, 180].forEach((ox, idx) => {
+        const bx = Math.max(this.arenaXMin + 30, Math.min(this.arenaXMax - 30, foe.x + ox));
+        const bz = Math.max(this.arenaZMin + 15, Math.min(this.arenaZMax - 15, foe.z + (idx % 2 === 0 ? -32 : 32)));
+        this.summons.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'box_drop',
+          x: bx,
+          y: 310 + idx * 52,
+          z: bz,
+          vx: 0,
+          facing: f.facing,
+          life: 1.8,
+          maxLife: 1.8,
+          state: 'active',
+          timer: 0,
+          biteTick: 0,
+          hitTargets: new Set(),
+        });
+      });
+      return;
+    }
+
+    if (kind === 'roomba') {
+      // Buffed: Twin Dual-Lane Turbo Sawblade Roombas + owner speed surge!
+      [-46, 46].forEach((oz) => {
+        this.summons.push({
+          id: this.nextId++,
+          owner: f.id,
+          kind: 'roomba',
+          x: f.x - f.facing * 40,
+          y: 0,
+          z: Math.max(this.arenaZMin + 14, Math.min(this.arenaZMax - 14, f.z + oz)),
+          vx: f.facing * 610,
+          facing: f.facing,
+          life: 3.4,
+          maxLife: 3.4,
+          state: 'active',
+          timer: 0,
+          biteTick: 0,
+          hitTargets: new Set(),
+        });
+      });
+      f.liquidTimer = Math.max(f.liquidTimer, 3.0);
+      this.spawnFloat(f.x, f.z - 128, '🤖 双联涡轮扫地机开路! 破霸体壁咚!', '#0284C7', 17, true);
       return;
     }
 
@@ -4599,8 +4999,8 @@ export class DuelEngine {
         z: foe.z,
         vx: 0,
         facing: f.facing,
-        life: 3.6,
-        maxLife: 3.6,
+        life: 5.2,
+        maxLife: 5.2,
         state: 'active',
         timer: 0,
         biteTick: 0,
@@ -4654,33 +5054,26 @@ export class DuelEngine {
         ? f.facing > 0
           ? -180
           : STAGE_W + 180
-        : kind === 'box_drop'
-          ? foe.x
-          : kind === 'laser_dot'
-            ? foe.x + (foe.x > STAGE_W / 2 ? -120 : 120)
-            : f.x - f.facing * 40;
+        : kind === 'laser_dot'
+          ? foe.x + (foe.x > STAGE_W / 2 ? -120 : 120)
+          : f.x - f.facing * 40;
 
     this.summons.push({
       id: this.nextId++,
       owner: f.id,
       kind,
       x: startX,
-      y: kind === 'box_drop' ? 360 : 0,
-      z: kind === 'dayun_truck' || kind === 'box_drop' || kind === 'laser_dot' ? foe.z : f.z,
-      vx: f.facing * (kind === 'dayun_truck' ? 1560 : kind === 'dog_bite' ? 680 : kind === 'roomba' ? 540 : 0),
+      y: 0,
+      z: kind === 'dayun_truck' || kind === 'laser_dot' ? foe.z : f.z,
+      vx: f.facing * (kind === 'dayun_truck' ? 1560 : kind === 'dog_bite' ? 680 : 0),
       facing: f.facing,
-      life: kind === 'dayun_truck' ? 2.1 : kind === 'dog_bite' ? 4.8 : kind === 'roomba' ? 3.2 : kind === 'laser_dot' ? 3.4 : 1.5,
+      life: kind === 'dayun_truck' ? 2.1 : kind === 'dog_bite' ? 4.8 : 3.4,
       maxLife: kind === 'dayun_truck' ? 2.1 : 4.8,
       state: kind === 'dayun_truck' ? 'seal' : 'active',
       timer: 0,
       biteTick: 0,
       hitTargets: new Set(),
     });
-    // Roomba also boosts owner rushdown speed for 3s to capitalize on wall-push tempo!
-    if (kind === 'roomba') {
-      f.liquidTimer = Math.max(f.liquidTimer, 2.6);
-      this.spawnFloat(f.x, f.z - 125, '⚡ 扫地机开路! 跟进加速!', '#0284C7', 15, true);
-    }
   }
 
   private triggerPerfectDodge(defender: Fighter, label = '⚡ 极限瞬步!! +0.5豆 刷闪避!'): void {
@@ -4730,47 +5123,66 @@ export class DuelEngine {
 
     // TRUE GUARD / PARRY COUNTER STANCE (blocked by non-grab, non-ult hits!)
     if (defender.parryStanceTimer > 0 && !opts.isGrab && !opts.isUlt) {
+      const isScrollParry = defender.parrySource === 'scroll';
       defender.parryStanceTimer = 0;
-      defender.invulnTimer = Math.max(defender.invulnTimer, 0.52);
-      defender.chakra = Math.min(MAX_CHAKRA, defender.chakra + 1.0);
+      defender.invulnTimer = Math.max(defender.invulnTimer, 0.58);
+      defender.chakra = Math.min(MAX_CHAKRA, defender.chakra + (isScrollParry ? 1.5 : 1.0));
       this.statsOf(defender.id).beansFarmed += 1;
       sound.parryClang();
-      this.hitStopTimer = 0.11;
-      this.addTrauma(0.58);
-      this.spawnRing(defender.x, defender.z - 28, '#10B981', 210);
+      this.hitStopTimer = 0.13;
+      this.addTrauma(0.72);
+      this.spawnRing(defender.x, defender.z - 28, '#10B981', 260);
       if (defender.breed.id === 'british') {
-        const heal = 140;
+        const heal = 160;
         defender.hp = Math.min(defender.maxHp, defender.hp + heal);
-        this.spawnFloat(defender.x, defender.z - 140, `🎩 优雅抿茶回血 +${heal}HP!`, '#4ADE80', 17, true);
+        this.spawnFloat(defender.x, defender.z - 144, `🎩 优雅抿茶回血 +${heal}HP!`, '#4ADE80', 18, true);
       }
-      this.spawnFloat(defender.x, defender.z - 118, '🛡 完美格挡防反!! +1豆!!', '#10B981', 22, true);
-      // Instant counter-slash punishing the attacker!
-      if (attacker.invulnTimer <= 0 && Math.abs(attacker.x - defender.x) < 340) {
+      this.spawnFloat(
+        defender.x,
+        defender.z - 122,
+        isScrollParry ? '🛡 秘卷·太极完美防反!! +1.5豆!!' : '🛡 完美格挡防反!! +1豆!!',
+        '#10B981',
+        22,
+        true,
+      );
+      if (attacker.invulnTimer <= 0 && Math.abs(attacker.x - defender.x) < 380) {
+        if (isScrollParry) {
+          defender.x = Math.max(this.arenaXMin + 24, Math.min(this.arenaXMax - 24, attacker.x - attacker.facing * 72));
+          defender.facing = attacker.x >= defender.x ? 1 : -1;
+        }
+        const counterDmg = isScrollParry ? 230 : 175;
         const dir = attacker.x >= defender.x ? 1 : -1;
-        attacker.hp = Math.max(this.config.mode === 'practice' ? 1 : 0, attacker.hp - 102);
-        this.statsOf(defender.id).damageDealt += 102;
+        attacker.hp = Math.max(this.config.mode === 'practice' ? 1 : 0, attacker.hp - counterDmg);
+        this.statsOf(defender.id).damageDealt += counterDmg;
         attacker.hitFlash = 1;
         attacker.state = 'stun';
-        attacker.stateTimer = 0.92;
+        attacker.stateTimer = isScrollParry ? 1.3 : 1.1;
         attacker.vx = dir * 240;
-        attacker.vy = 320;
+        attacker.vy = 360;
         this.spawnSlashArc(attacker.x, attacker.z - 38, dir as 1 | -1, '#10B981');
-        this.spawnFloat(attacker.x, attacker.z - 88, '防反重创 -102!', '#EF4444', 22);
+        this.spawnFloat(attacker.x, attacker.z - 92, `防反重创 -${counterDmg}!!`, '#EF4444', 24);
       }
       return;
     }
 
     if (defender.invulnTimer > 0 || defender.inBoxTimer > 0) return;
 
-    // TRUE GRAB SHATTERS SUPER ARMOR & PARRY STANCE!
+    // TRUE GRAB SHATTERS SUPER ARMOR & PARRY STANCE + 0.92s VISIBLE GRAB LOCK ANIMATION!
     if (opts.isGrab) {
       sound.grabSnap();
-      defender.grabbedTimer = 0.48;
+      if (!opts.isUltFinal) {
+        defender.grabbedTimer = 0.92;
+        if (!opts.isRangedSkill && !opts.isUlt) {
+          defender.x = Math.max(this.arenaXMin + 24, Math.min(this.arenaXMax - 24, attacker.x + attacker.facing * 68));
+          defender.z = attacker.z;
+          defender.y = 32;
+        }
+      }
       if (defender.superArmorTimer > 0 || defender.parryStanceTimer > 0) {
         defender.superArmorTimer = 0;
         defender.parryStanceTimer = 0;
-        this.spawnRing(defender.x, defender.z - 28, '#A855F7', 195);
-        this.spawnFloat(defender.x, defender.z - 135, '💥 破霸体真抓取!!', '#C084FC', 20, true);
+        this.spawnRing(defender.x, defender.z - 28, '#A855F7', 210);
+        this.spawnFloat(defender.x, defender.z - 135, '💥 破霸体真抓取锁定!!', '#C084FC', 20, true);
       }
     }
 
@@ -4808,6 +5220,7 @@ export class DuelEngine {
     let atkMult = 0.78 + attacker.breed.stats.atk / 145;
     if (this.arena.id === 'kitchen_counter') atkMult *= 1.15;
     if (attacker.atkBuffTimer > 0) atkMult *= 1.25;
+    if (attacker.superArmorTimer > 0) atkMult *= 1.22; // Warrior Super Armor Scroll ATK surge!
     // Maine Coon Passive 【百兽威压】: +12% dmg vs target >65% HP!
     if (attacker.breed.id === 'mainecoon' && defender.hp > defender.maxHp * 0.65) {
       atkMult *= 1.12;
@@ -4846,6 +5259,8 @@ export class DuelEngine {
     }
 
     let defMult = 1 - defender.breed.stats.def * 0.0016;
+    // Warrior Super Armor Scroll grants 30% damage reduction against non-grab hits!
+    if (defender.superArmorTimer > 0 && !opts.isGrab) defMult *= 0.7;
     // Maine Coon heavy hits ignore box shield!
     const shieldApplies = defender.shieldTimer > 0 && !(attacker.breed.id === 'mainecoon' && opts.heavy);
     if (shieldApplies) defMult *= 0.7;
@@ -5072,8 +5487,8 @@ export class DuelEngine {
         defender.vy = 380;
         defender.vx = attacker.facing * 420;
         this.spawnFloat(defender.x, defender.z - 102, '奥义倒地保护!', '#FACC15', 16);
-      } else if ((defender.comboTakenHits >= 11 || defender.comboTakenDamage >= defender.maxHp * 0.34) && !opts.isUlt) {
-        // Stable Naruto Yellow-Bar Knockdown Protection: allows steady 9-11 hit PA juggles before protection triggers!
+      } else if ((defender.comboTakenHits >= 18 || defender.comboTakenDamage >= defender.maxHp * 0.44) && !opts.isUlt) {
+        // Extended Naruto Yellow-Bar Knockdown Protection: allows 15-18 hit steady PA juggle loops before protection!
         defender.state = 'knockdown';
         defender.stateTimer = 0.85;
         defender.invulnTimer = 1.3;
@@ -5082,6 +5497,14 @@ export class DuelEngine {
         defender.vy = 330;
         defender.vx = attacker.facing * 320;
         this.spawnFloat(defender.x, defender.z - 102, '黄条倒地保护!', '#FACC15', 16);
+      } else if (opts.isGrab && !opts.isUltFinal && defender.hp > 0) {
+        // Hold visibly locked in Purple Sealing Chains for 0.92s -> Finisher Ground Slam & Launch!
+        defender.state = 'stun';
+        defender.stateTimer = 0.92;
+        defender.vx = 0;
+        defender.vz = 0;
+        defender.vy = 0;
+        defender.y = 32;
       } else {
         defender.state = 'hurt';
         defender.stateTimer = opts.stun * orangeStunCut;
@@ -5158,22 +5581,81 @@ export class DuelEngine {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
+      const foe = p.owner === 1 ? this.p2 : this.p1;
+      const attacker = p.owner === 1 ? this.p1 : this.p2;
+
+      // Homing elemental orbs (奶牛球形闪电 / 黑猫幽冥鬼火)!
+      if (p.kind === 'ball_lightning' || p.kind === 'ghost_fire') {
+        const dx = foe.x - p.x;
+        const dz = foe.z - p.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const spd = p.kind === 'ball_lightning' ? 490 : 510;
+        p.vx += ((dx / d) * spd - p.vx) * Math.min(1, dt * 4.5);
+        p.vz += ((dz / d) * spd - p.vz) * Math.min(1, dt * 5.2);
+      }
+
+      // Persistent traveling / orbiting multi-hit elemental zones (海啸 / 青翠龙卷风 / 秘卷·巨型气旋)!
+      if (p.kind === 'tsunami_wave' || p.kind === 'tornado_proj' || p.kind === 'scroll_cyclone') {
+        if (p.kind === 'scroll_cyclone') {
+          p.x += (attacker.x - p.x) * Math.min(1, dt * 6.5);
+          p.z += (attacker.z - p.z) * Math.min(1, dt * 6.5);
+        } else {
+          p.x += p.vx * dt;
+          p.z += (foe.z - p.z) * Math.min(1, dt * 1.4);
+        }
+        p.rot += dt * 16;
+        p.tickTimer = (p.tickTimer ?? 0) - dt;
+        if (p.tickTimer <= 0) {
+          p.tickTimer = p.kind === 'scroll_cyclone' ? 0.44 : 0.28;
+          const hitRad = p.radius;
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.1) < hitRad && foe.invulnTimer <= 0) {
+            const pullX = p.kind === 'scroll_cyclone' || p.kind === 'tornado_proj' ? Math.sign(p.x - foe.x) * 210 : p.knockX;
+            this.applyHit(attacker, foe, {
+              damage: p.damage,
+              knockX: pullX,
+              launchY: p.launchY,
+              stun: p.stun,
+              heavy: true,
+              isSkill: Boolean(p.grantsBean),
+              isRangedSkill: Boolean(p.grantsBean),
+              isGrab: p.isGrab,
+              castGroupId: p.castGroupId,
+              tag:
+                p.kind === 'tsunami_wave'
+                  ? '🌊 沧海海啸冲刷!!'
+                  : p.kind === 'tornado_proj'
+                    ? '🌪 青翠龙卷风卷飞!!'
+                    : '🌪 秘卷·巨型气旋持续吸附!!',
+            });
+          }
+        }
+        if (p.life <= 0 || p.x < -120 || p.x > STAGE_W + 120) {
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
+
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       if (p.kind === 'cup') {
         p.vy -= 900 * dt;
         p.y = Math.max(0, p.y + p.vy * dt);
         if (p.y === 0) p.vy = Math.abs(p.vy) * 0.45;
+      } else if (p.kind === 'boulder_proj') {
+        p.vy -= 620 * dt;
+        p.y = Math.max(0, p.y + p.vy * dt);
+        if (p.y === 0) {
+          sound.rockSmash();
+          p.vy = 180;
+        }
       } else if (p.kind === 'duck_bomb') {
         p.vy -= 1050 * dt;
         p.y += p.vy * dt;
         if (p.y <= 0) {
           p.y = 0;
-          const foe = p.owner === 1 ? this.p2 : this.p1;
-          const attacker = p.owner === 1 ? this.p1 : this.p2;
           sound.duckQuack();
-          this.spawnRing(p.x, p.z, '#FACC15', 148);
-          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.25) < 148) {
+          this.spawnRing(p.x, p.z, '#FACC15', 165);
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < 165) {
             if (foe.dashPerfectWindow > 0) {
               this.triggerPerfectDodge(foe);
             } else if (foe.invulnTimer <= 0) {
@@ -5186,7 +5668,7 @@ export class DuelEngine {
                 isSkill: true,
                 isRangedSkill: true,
                 castGroupId: p.castGroupId,
-                tag: '🐥 嘎嘎! 暴走鸭弹爆!',
+                tag: '🦆 嘎嘎! 黄金巨鸭彩虹弹爆!',
               });
             }
           }
@@ -5202,14 +5684,12 @@ export class DuelEngine {
         p.y += p.vy * dt;
         if (p.y <= 0) {
           p.y = 0;
-          // Coal bomb explodes on ground contact into a wide 152px soot blast!
-          const foe = p.owner === 1 ? this.p2 : this.p1;
-          const attacker = p.owner === 1 ? this.p1 : this.p2;
-          this.spawnRing(p.x, p.z, '#292524', 152);
+          this.spawnRing(p.x, p.z, '#0EA5E9', 185);
           this.spawnSmoke(p.x, p.z - 16, 6);
           sound.hit(true);
-          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < 152 && foe.invulnTimer <= 0) {
-            foe.slowTimer = Math.max(foe.slowTimer, 2.0);
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < 185 && foe.invulnTimer <= 0) {
+            foe.slowTimer = Math.max(foe.slowTimer, 2.2);
+            foe.frostTimer = Math.max(foe.frostTimer, 2.2);
             this.applyHit(attacker, foe, {
               damage: p.damage,
               knockX: p.knockX,
@@ -5219,7 +5699,7 @@ export class DuelEngine {
               isSkill: true,
               isRangedSkill: true,
               castGroupId: p.castGroupId,
-              tag: '🖤 煤球炸裂! 糊煤减速!',
+              tag: '❄️ 蓝焰煤球冰火炸裂!!',
             });
           }
           this.projectiles.splice(i, 1);
@@ -5228,40 +5708,97 @@ export class DuelEngine {
       }
       p.rot += dt * 14;
 
-      const foe = p.owner === 1 ? this.p2 : this.p1;
-      const attacker = p.owner === 1 ? this.p1 : this.p2;
-
-      if (p.kind === 'thunder_cloud' || p.kind === 'pharaoh_coffin' || p.kind === 'shadow_trap') {
+      // Sky-drop / Delayed Elemental Trap Zones (天雷 / 火山陨石 / 水牢 / 石棺 / 爆裂符 / 冰墙 / 星星流星 / 黑洞 / 圣剑 / 毒花)!
+      if (
+        p.kind === 'thunder_cloud' ||
+        p.kind === 'pharaoh_coffin' ||
+        p.kind === 'shadow_trap' ||
+        p.kind === 'sky_thunder' ||
+        p.kind === 'lava_meteor' ||
+        p.kind === 'water_prison' ||
+        p.kind === 'talisman_bomb' ||
+        p.kind === 'ice_wall' ||
+        p.kind === 'star_meteor' ||
+        p.kind === 'black_hole' ||
+        p.kind === 'royal_sword' ||
+        p.kind === 'venom_flower'
+      ) {
+        // Black hole smoothly sucks enemy inward during countdown!
+        if (p.kind === 'black_hole' && Math.hypot(foe.x - p.x, foe.z - p.z) < 260 && foe.invulnTimer <= 0) {
+          foe.x += (p.x - foe.x) * Math.min(1, dt * 4.5);
+          foe.z += (p.z - foe.z) * Math.min(1, dt * 4.5);
+        }
+        // Sky thunder slightly tracks enemy right up to strike!
+        if (p.kind === 'sky_thunder' && (p.delay ?? 0) > 0.12) {
+          p.x += (foe.x - p.x) * Math.min(1, dt * 6.5);
+          p.z += (foe.z - p.z) * Math.min(1, dt * 6.5);
+        }
         p.delay = Math.max(0, (p.delay ?? 0) - dt);
         if (p.delay === 0) {
-          const isCoffin = p.kind === 'pharaoh_coffin';
-          const isShadow = p.kind === 'shadow_trap';
-          this.spawnRing(p.x, p.z, isCoffin ? '#EAB308' : isShadow ? '#7C3AED' : '#A855F7', 175);
-          if (isCoffin) {
+          this.spawnRing(p.x, p.z, p.color, p.radius + 35);
+          if (p.kind === 'sky_thunder') {
+            sound.thunderCrack();
+            this.vfxList.push({ kind: 'lightning_bolt', x: p.x, y: p.z, facing: 1, color: p.color, life: 0.34, maxLife: 0.34 });
+            this.addTrauma(0.5);
+          } else if (p.kind === 'lava_meteor') {
+            sound.fireWhoosh();
+            this.vfxList.push({ kind: 'magma_pillar', x: p.x, y: p.z + 4, facing: 1, color: '#EA580C', life: 0.45, maxLife: 0.45 });
+            this.addTrauma(0.7);
+          } else if (p.kind === 'ice_wall') {
+            sound.freezeDingDong();
+            this.vfxList.push({ kind: 'frost_pillar', x: p.x, y: p.z + 6, facing: 1, color: '#38BDF8', life: 0.56, maxLife: 0.56 });
+          } else if (p.kind === 'royal_sword') {
+            sound.swordRing();
+            this.addTrauma(0.42);
+          } else if (p.kind === 'pharaoh_coffin') {
             sound.gong();
-            this.addTrauma(0.62);
+            this.addTrauma(0.65);
           } else {
-            sound.glitch();
+            sound.hit(true);
+            this.addTrauma(0.48);
           }
-          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.2) < p.radius + 38) {
+
+          if (Math.hypot(foe.x - p.x, (foe.z - p.z) * 1.15) < p.radius + 32) {
             if (foe.dashPerfectWindow > 0) {
               this.triggerPerfectDodge(foe);
             } else if (foe.invulnTimer <= 0) {
+              if (p.kind === 'ice_wall') {
+                foe.frozenTimer = Math.max(foe.frozenTimer, 1.15);
+                foe.frostTimer = Math.max(foe.frostTimer, 2.8);
+              }
+              if (p.kind === 'venom_flower') {
+                foe.vulnTimer = Math.max(foe.vulnTimer, 3.2);
+                foe.slowTimer = Math.max(foe.slowTimer, 2.2);
+              }
+              const tagMap: Record<string, string> = {
+                pharaoh_coffin: '⚱ 法老石棺【破霸体封印】砸落!!',
+                shadow_trap: '🌑 厄运黑爪【破霸体】破土!!',
+                sky_thunder: '⚡ 九天天雷直劈麻痹!!',
+                lava_meteor: '☄️ 火山陨石轰爆浮空!!',
+                water_prison: '🫧 水牢泡泡【破霸体困杀】!!',
+                talisman_bomb: '🏮 爆裂符咒樱花焰爆!!',
+                ice_wall: '🧊 绝对零度冰墙冻僵!!',
+                star_meteor: '🌟 星星糖流星砸飞!!',
+                black_hole: '🕳 暗影黑洞引力绞杀!!',
+                royal_sword: '⚔ 皇家圣光剑定身齐刺!!',
+                venom_flower: '☠️ 猛毒荆棘缠绕破防!!',
+                thunder_cloud: '⚡ 雷云天雷落劈!!',
+              };
               this.applyHit(attacker, foe, {
                 damage: p.damage,
                 knockX: p.knockX,
                 launchY: p.launchY,
                 stun: p.stun,
                 heavy: true,
-                isSkill: true,
-                isRangedSkill: true,
+                isSkill: Boolean(p.grantsBean),
+                isRangedSkill: Boolean(p.grantsBean),
                 isGrab: p.isGrab,
                 castGroupId: p.castGroupId,
-                tag: isCoffin ? '⚱ 法老石棺【破霸体封印】砸落!!' : isShadow ? '🌑 厄运黑爪【破霸体】破土!!' : '雷云落雷!!',
+                tag: tagMap[p.kind] ?? '元素爆发!!',
               });
-              if ((isCoffin || isShadow) && foe.state !== 'knockdown') {
+              if ((p.kind === 'pharaoh_coffin' || p.kind === 'water_prison' || p.kind === 'royal_sword') && foe.state !== 'knockdown') {
                 foe.state = 'stun';
-                foe.stateTimer = isCoffin ? 0.75 : 0.5;
+                foe.stateTimer = Math.max(foe.stateTimer, 0.85);
               }
             }
           }
@@ -5271,13 +5808,13 @@ export class DuelEngine {
       }
 
       // Liquid cat & ultra-low Munchkin chassis duck under linear projectiles!
-      const isLowChassis = foe.liquidTimer > 0 || (foe.breed.id === 'munchkin' && p.y > 28 && p.kind !== 'coal_bomb' && p.kind !== 'duck_bomb');
-      const hitZ = isLowChassis ? 26 : 60;
-      const hitR = isLowChassis ? p.radius + 14 : p.radius + 38;
+      const isLowChassis = foe.liquidTimer > 0 || (foe.breed.id === 'munchkin' && p.y > 28 && p.kind !== 'coal_bomb' && p.kind !== 'duck_bomb' && p.kind !== 'boulder_proj');
+      const hitZ = isLowChassis ? 28 : 66;
+      const hitR = isLowChassis ? p.radius + 16 : p.radius + 42;
       if (
         Math.abs(p.x - foe.x) < hitR &&
         Math.abs(p.z - foe.z) < hitZ &&
-        Math.abs(p.y - (foe.y + 26)) < 58
+        Math.abs(p.y - (foe.y + 26)) < 64
       ) {
         if (foe.dashPerfectWindow > 0) {
           this.triggerPerfectDodge(foe);
@@ -5285,43 +5822,44 @@ export class DuelEngine {
           continue;
         }
         if (foe.invulnTimer > 0) continue;
-        if (p.kind === 'hairball' || p.kind === 'lucky_coin' || p.kind === 'coal_bomb') foe.slowTimer = 1.8;
+        if (p.kind === 'hairball' || p.kind === 'lucky_coin' || p.kind === 'coal_bomb' || p.kind === 'ice_shard') {
+          foe.slowTimer = Math.max(foe.slowTimer, 1.9);
+          if (p.kind === 'ice_shard') foe.frostTimer = Math.max(foe.frostTimer, 2.2);
+        }
         this.applyHit(attacker, foe, {
           damage: p.damage,
           knockX: p.knockX,
           launchY: p.launchY,
           stun: p.stun,
-          heavy: p.kind !== 'wind_claw' && p.kind !== 'mini_hairball' && p.kind !== 'mini_coin' && p.kind !== 'shadow_star',
+          heavy: p.kind !== 'mini_hairball' && p.kind !== 'mini_coin',
           isSkill: Boolean(p.grantsBean),
           isRangedSkill: Boolean(p.grantsBean),
           isGrab: p.isGrab,
           castGroupId: p.castGroupId,
           tag:
             p.kind === 'pharaoh_beam'
-              ? '👑 荷鲁斯石化定身!'
-              : p.kind === 'meow_wave'
-                ? '📢 喵——!! 吵晕啦!'
-                : p.kind === 'coal_bomb'
-                  ? '🖤 煤球直击!'
-                  : p.kind === 'duck_bomb'
-                    ? '🐥 暴走鸭直击!'
-                    : p.kind === 'shadow_star'
-                      ? '🌑 暗影猫镖!'
-                      : p.kind === 'silver_wave'
-                        ? '🎩 绅士银月波!'
-                        : p.kind === 'leopard_slash'
-                          ? '🐆 豹纹裂空波!'
-                          : p.kind === 'hairball'
-                        ? '毛球减速!'
-                        : p.kind === 'mini_hairball'
-                          ? '🎀 甩尾小毛球!'
-                          : p.kind === 'lucky_coin'
-                            ? '🪙 招财金币减速!'
-                            : p.kind === 'mini_coin'
-                              ? '🪙 招财小铜钱!'
-                              : p.kind === 'cup'
-                                ? '杯子砸头!'
-                                : undefined,
+              ? '☀️ 荷鲁斯石化定身!'
+              : p.kind === 'water_beam'
+                ? '🌊 高压喷水炮冲飞!'
+                : p.kind === 'tea_stream'
+                  ? '☕ 滚烫红茶喷射烫伤!'
+                  : p.kind === 'boulder_proj'
+                    ? '🪨 巨岩崩山砸飞!'
+                    : p.kind === 'ball_lightning'
+                      ? '⚡ 球形高压闪电爆电!'
+                      : p.kind === 'ice_shard'
+                        ? '❄️ 极寒冰锥减速!'
+                        : p.kind === 'ghost_fire'
+                          ? '🔮 幽冥鬼火追踪爆裂!'
+                          : p.kind === 'wind_claw'
+                            ? '🌪 真空月牙风刃!'
+                            : p.kind === 'shadow_star'
+                              ? '🌑 翡翠暗影月刃!'
+                              : p.kind === 'lucky_coin'
+                                ? '🪙 招财金币减速!'
+                                : p.kind === 'cup'
+                                  ? '杯子砸头!'
+                                  : undefined,
         });
         if (p.kind === 'pharaoh_beam' && foe.state !== 'knockdown') {
           foe.state = 'stun';
@@ -5331,7 +5869,7 @@ export class DuelEngine {
         continue;
       }
 
-      if (p.life <= 0 || p.x < -60 || p.x > STAGE_W + 60) {
+      if (p.life <= 0 || p.x < -80 || p.x > STAGE_W + 80) {
         this.projectiles.splice(i, 1);
       }
     }
@@ -5375,7 +5913,7 @@ export class DuelEngine {
               this.hitStopTimer = Math.max(this.hitStopTimer, 0.13);
               this.spawnRing(foe.x, foe.z - 30, '#EF4444', 225);
               this.applyHit(owner, foe, {
-                damage: 230,
+                damage: 270,
                 knockX: s.facing * 640,
                 launchY: 660,
                 stun: 1.4,
@@ -5426,7 +5964,7 @@ export class DuelEngine {
           }
           if (s.biteTick <= 0) {
             s.biteTick = 0.4;
-            const dmg = 48;
+            const dmg = 58;
             foe.hp = Math.max(0, foe.hp - dmg);
             this.statsOf(owner.id).damageDealt += dmg;
             foe.hitFlash = 0.7;
@@ -5439,50 +5977,52 @@ export class DuelEngine {
         }
       } else if (s.kind === 'roomba') {
         s.x += s.vx * dt;
-        s.z += (foe.z - s.z) * Math.min(1, dt * 4.2);
+        s.z += (foe.z - s.z) * Math.min(1, dt * 4.8);
         s.biteTick -= dt;
         if (
           s.biteTick <= 0 &&
-          Math.abs(foe.x - s.x) < 82 &&
-          Math.abs(foe.z - s.z) < 58 &&
-          foe.y < 85 &&
+          Math.abs(foe.x - s.x) < 92 &&
+          Math.abs(foe.z - s.z) < 68 &&
+          foe.y < 110 &&
           foe.invulnTimer <= 0
         ) {
-          s.biteTick = 0.24;
+          s.biteTick = 0.28;
           this.statsOf(owner.id).summonHits += 1;
           this.applyHit(owner, foe, {
-            damage: 58,
-            knockX: s.facing * 390,
-            launchY: 320,
-            stun: 0.75,
+            damage: 96,
+            knockX: s.facing * 410,
+            launchY: 380,
+            stun: 0.85,
             heavy: true,
-            tag: '🤖 扫地机壁咚强推!',
+            isGrab: true,
+            tag: '🤖 双联涡轮扫地机破霸体壁咚!!',
           });
         }
       } else if (s.kind === 'box_drop') {
         if (s.y > 0) {
-          s.y = Math.max(0, s.y - 960 * dt);
+          s.y = Math.max(0, s.y - 980 * dt);
           if (s.y === 0) {
-            this.spawnRing(s.x, s.z, '#A16207', 175);
-            this.addTrauma(0.6);
+            this.spawnRing(s.x, s.z, '#A16207', 195);
+            this.addTrauma(0.62);
             sound.hit(true);
-            if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.25) < 175) {
+            if (!s.hitTargets.has(foe.id) && Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.2) < 185) {
+              s.hitTargets.add(foe.id);
               this.statsOf(owner.id).summonHits += 1;
-              foe.boxTrappedTimer = 2.4; // Cardboard parcel jammed onto opponent's head!
+              foe.boxTrappedTimer = 3.0;
               this.applyHit(owner, foe, {
-                damage: 135,
+                damage: 175,
                 knockX: 0,
-                launchY: 200,
-                stun: 1.65,
+                launchY: 240,
+                stun: 2.2,
                 heavy: true,
-                tag: '📦 快递套头盲盒! 晕 1.65s!',
+                isGrab: true,
+                tag: '📦 重型快递套头盲盒! 破霸体晕 2.2s!',
               });
               if (foe.state !== 'knockdown') {
                 foe.state = 'stun';
-                foe.stateTimer = 1.65;
+                foe.stateTimer = 2.2;
               }
             }
-            // Spawn interactive cardboard box!
             this.hazards.push({
               id: this.nextId++,
               kind: 'box',
@@ -5498,29 +6038,28 @@ export class DuelEngine {
         }
       } else if (s.kind === 'cucumber_rain') {
         if (s.y > 0) {
-          s.y = Math.max(0, s.y - 1020 * dt);
+          s.y = Math.max(0, s.y - 1040 * dt);
           if (s.y === 0) {
             sound.cucumberBoing();
-            this.spawnRing(s.x, s.z, '#16A34A', 135);
-            this.addTrauma(0.45);
-            if (!s.hitTargets.has(foe.id) && Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.25) < 120) {
+            this.spawnRing(s.x, s.z, '#16A34A', 155);
+            this.addTrauma(0.5);
+            if (!s.hitTargets.has(foe.id) && Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.2) < 145) {
               s.hitTargets.add(foe.id);
               if (foe.dashPerfectWindow > 0) {
                 this.triggerPerfectDodge(foe, '⚡ 极限瞬步躲大黄瓜!! +0.5豆!');
               } else if (foe.invulnTimer <= 0) {
                 this.statsOf(owner.id).summonHits += 1;
-                foe.vulnTimer = Math.max(foe.vulnTimer, 3.0);
+                foe.vulnTimer = Math.max(foe.vulnTimer, 3.8);
                 this.applyHit(owner, foe, {
-                  damage: 145,
-                  knockX: (foe.x >= s.x ? 1 : -1) * 280,
+                  damage: 185,
+                  knockX: (foe.x >= s.x ? 1 : -1) * 260,
                   launchY: 660,
-                  stun: 0.9,
+                  stun: 0.95,
                   heavy: true,
-                  tag: '🥒 卧槽巨型黄瓜!! 吓飞破防 3s!',
+                  tag: '🥒 5连超大黄瓜!! 吓飞破防 3.8s!',
                 });
               }
             }
-            // Leave an active ground cucumber hazard for 4s!
             this.hazards.push({
               id: this.nextId++,
               kind: 'cucumber',
@@ -5528,58 +6067,56 @@ export class DuelEngine {
               y: 0,
               z: s.z,
               vx: 0,
-              life: 4.0,
+              life: 4.5,
               triggered: false,
             });
             s.life = 0;
           }
         }
       } else if (s.kind === 'goose_charge') {
-        // 村口霸王大白鹅: Wide Y/Z wingspan homing peck-grab breaking Super Armor & juggling upward!
         const dx = foe.x - s.x;
         const dz = foe.z - s.z;
         const d = Math.hypot(dx, dz) || 1;
-        s.x += (dx / d) * 620 * dt;
-        s.z += (dz / d) * 440 * dt;
+        s.x += (dx / d) * 630 * dt;
+        s.z += (dz / d) * 450 * dt;
         s.facing = dx >= 0 ? 1 : -1;
         s.biteTick -= dt;
-        if (s.biteTick <= 0 && Math.abs(foe.x - s.x) < 115 && Math.abs(foe.z - s.z) < 120 && foe.y < 190 && foe.invulnTimer <= 0) {
+        if (s.biteTick <= 0 && Math.abs(foe.x - s.x) < 118 && Math.abs(foe.z - s.z) < 122 && foe.y < 195 && foe.invulnTimer <= 0) {
           s.biteTick = 0.34;
           s.state = 'biting';
           sound.gooseHonk();
           this.statsOf(owner.id).summonHits += 1;
           this.applyHit(owner, foe, {
-            damage: 44,
-            knockX: s.facing * 155,
-            launchY: 360,
-            stun: 0.65,
+            damage: 64,
+            knockX: s.facing * 150,
+            launchY: 380,
+            stun: 0.7,
             heavy: true,
             isGrab: true,
             tag: '🦢 嘎嘎! 大白鹅破霸体叼屁股!',
           });
         }
       } else if (s.kind === 'shark_chomp') {
-        // 地板裂隙大白鲨 (Naruto Kisame Shark!): tracks fast with dorsal fin, then erupts straight UP!
         if (s.state === 'active') {
           const dx = foe.x - s.x;
           const dz = foe.z - s.z;
           const d = Math.hypot(dx, dz) || 1;
-          s.x += (dx / d) * 740 * dt;
-          s.z += (dz / d) * 520 * dt;
+          s.x += (dx / d) * 760 * dt;
+          s.z += (dz / d) * 540 * dt;
           s.facing = dx >= 0 ? 1 : -1;
-          if (d < 85 || s.timer >= 0.65) {
+          if (d < 88 || s.timer >= 0.65) {
             s.state = 'biting';
             s.life = 0.68;
             sound.sharkSplash();
-            this.addTrauma(0.75);
-            this.spawnRing(s.x, s.z, '#0284C7', 210);
-            if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.1) < 175 && foe.y < 260 && foe.invulnTimer <= 0) {
+            this.addTrauma(0.78);
+            this.spawnRing(s.x, s.z, '#0284C7', 225);
+            if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.1) < 185 && foe.y < 265 && foe.invulnTimer <= 0) {
               this.statsOf(owner.id).summonHits += 1;
               this.applyHit(owner, foe, {
-                damage: 175,
+                damage: 245,
                 knockX: s.facing * 150,
-                launchY: 590,
-                stun: 1.05,
+                launchY: 600,
+                stun: 1.1,
                 heavy: true,
                 isGrab: true,
                 tag: '🦈 地板大白鲨破土冲天咬!!',
@@ -5588,39 +6125,57 @@ export class DuelEngine {
           }
         }
       } else if (s.kind === 'catnip_cloud') {
-        // Swirling 3.4s psychedelic Catnip Cloud: enemy gets dizzy/slowed/stamina-drained, owner gets ATK+20% & heal!
+        // Buffed 5.2s 260px Giant Psychedelic Catnip Cloud!
         s.biteTick -= dt;
         if (s.biteTick <= 0) {
-          s.biteTick = 0.48;
-          if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.35) < 170 && foe.invulnTimer <= 0) {
+          s.biteTick = 0.45;
+          if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.2) < 260 && foe.invulnTimer <= 0) {
             this.statsOf(owner.id).summonHits += 1;
-            foe.catnipDizzyTimer = Math.max(foe.catnipDizzyTimer, 1.35);
-            foe.stamina = Math.max(0, foe.stamina - 10);
-            const dmg = 26;
+            foe.catnipDizzyTimer = Math.max(foe.catnipDizzyTimer, 2.2);
+            foe.stamina = Math.max(0, foe.stamina - 14);
+            const dmg = 52;
             foe.hp = Math.max(this.config.mode === 'practice' ? 1 : 0, foe.hp - dmg);
             this.statsOf(owner.id).damageDealt += dmg;
-            foe.hitFlash = 0.45;
-            this.spawnFloat(foe.x, foe.z - 94, `🌿 吸猫薄荷上头😵 -${dmg}`, '#10B981', 16);
+            foe.hitFlash = 0.55;
+            this.spawnFloat(foe.x, foe.z - 94, `🌿 超级猫薄荷毒雾上头😵 -${dmg}`, '#10B981', 17);
           }
-          if (Math.hypot(owner.x - s.x, (owner.z - s.z) * 1.35) < 170) {
-            owner.atkBuffTimer = Math.max(owner.atkBuffTimer, 2.5);
-            const heal = 48;
+          if (Math.hypot(owner.x - s.x, (owner.z - s.z) * 1.2) < 260) {
+            owner.atkBuffTimer = Math.max(owner.atkBuffTimer, 3.0);
+            const heal = 70;
             owner.hp = Math.min(owner.maxHp, owner.hp + heal);
-            this.spawnFloat(owner.x, owner.z - 96, `🌿 薄荷亢奋! 攻+25% +${heal}HP`, '#34D399', 15);
+            this.spawnFloat(owner.x, owner.z - 96, `🌿 薄荷亢奋! 攻+25% +${heal}HP`, '#34D399', 16);
           }
         }
       } else if (s.kind === 'laser_dot') {
-        // Buffed 3.4s red laser dot taunt + vulnerability!
+        // Buffed 3.4s armor-breaking taunt + vulnerability + massive 220-dmg Laser Overload Explosion on finish!
         s.x += Math.sin(s.timer * 7) * 165 * dt;
         s.z = Math.max(this.arenaZMin + 20, Math.min(this.arenaZMax - 20, s.z + Math.cos(s.timer * 5.5) * 90 * dt));
         if (foe.invulnTimer <= 0 && foe.state !== 'bitten' && foe.state !== 'knockdown') {
           foe.tauntedTo = { x: s.x, z: s.z };
           foe.stateTimer = 0.35;
-          foe.vulnTimer = Math.max(foe.vulnTimer, 1.5);
+          foe.vulnTimer = Math.max(foe.vulnTimer, 2.0);
           if (!s.hitTargets.has(foe.id)) {
             s.hitTargets.add(foe.id);
             this.statsOf(owner.id).summonHits += 1;
-            this.spawnFloat(foe.x, foe.z - 96, '🔴 魅惑追红点 3.4s + 易伤破防!', '#EF4444', 18, true);
+            this.spawnFloat(foe.x, foe.z - 96, '🔴 魅惑追红点 3.4s + 终极激光爆破预警!', '#EF4444', 18, true);
+          }
+        }
+        if (s.life <= 0) {
+          // Orbital Laser Overload Finale!
+          sound.thunderCrack();
+          this.addTrauma(0.8);
+          this.spawnRing(s.x, s.z, '#EF4444', 270);
+          this.vfxList.push({ kind: 'scroll_pillar', x: s.x, y: s.z + 8, facing: 1, color: '#EF4444', life: 0.48, maxLife: 0.48 });
+          if (Math.hypot(foe.x - s.x, (foe.z - s.z) * 1.1) < 270 && foe.invulnTimer <= 0) {
+            this.applyHit(owner, foe, {
+              damage: 220,
+              knockX: (foe.x >= s.x ? 1 : -1) * 260,
+              launchY: 540,
+              stun: 1.05,
+              heavy: true,
+              isGrab: true,
+              tag: '🔴 激光笔过载核爆!! -220!!',
+            });
           }
         }
       }
@@ -5942,8 +6497,9 @@ export class DuelEngine {
       }
     }
 
-    // Summon cycling tempo!
-    if (ai.cdSummon <= 0 && absDx < 480 && Math.random() < rate * 0.88 * dt) {
+    // Shared 3-Summon Team Pool tempo!
+    const aiSumUsed = ai.id === 1 ? this.p1SummonsUsed : this.p2SummonsUsed;
+    if (ai.cdSummon <= 0 && (this.config.mode === 'practice' || aiSumUsed < 3) && absDx < 480 && Math.random() < rate * 0.88 * dt) {
       out.summon = true;
       return out;
     }
@@ -6413,7 +6969,7 @@ export class DuelEngine {
           } else if (s.kind === 'shark_chomp') {
             drawFloorShark(ctx, s.x, s.z, s.facing, this.time, s.state === 'biting');
           } else if (s.kind === 'catnip_cloud') {
-            drawCatnipCloud(ctx, s.x, s.z, 165, this.time);
+            drawCatnipCloud(ctx, s.x, s.z, 260, this.time);
           } else if (s.kind === 'laser_dot') {
             ctx.save();
             // Red laser pointer beam shining down from off-screen!
@@ -6487,6 +7043,7 @@ export class DuelEngine {
             laserHypno: Boolean(f.tauntedTo),
             parryStance: f.parryStanceTimer > 0,
             grabbed: f.grabbedTimer > 0,
+            grabProgress: f.grabbedTimer / 0.92,
             frozenIce: f.frozenTimer > 0,
             castColor: f.castColor,
             stiffDingDongJi: f.state === 'ko',
@@ -6745,6 +7302,386 @@ export class DuelEngine {
               ctx.lineWidth = 2.5;
               ctx.stroke();
             });
+          } else if (p.kind === 'lava_meteor') {
+            ctx.rotate(-p.rot);
+            // Blazing orange-red warning crater on floor + descending volcanic meteor fireball!
+            ctx.fillStyle = 'rgba(234, 88, 12, 0.28)';
+            ctx.strokeStyle = '#EA580C';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.82, p.radius * 0.3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const dropRatio = Math.max(0, 1 - (p.delay ?? 0) / 0.48);
+            const my = -40 + dropRatio * (p.y + 10);
+            ctx.fillStyle = '#EA580C';
+            ctx.shadowColor = '#F97316';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(0, my, 32, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.arc(-6, my + 4, 15, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.kind === 'sky_thunder') {
+            ctx.rotate(-p.rot);
+            // Electric blue warning target + jagged crackling sky lightning bolt!
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.72, p.radius * 0.26, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            if ((p.delay ?? 0) < 0.16) {
+              ctx.strokeStyle = '#38BDF8';
+              ctx.lineWidth = 14;
+              ctx.lineJoin = 'round';
+              ctx.beginPath();
+              ctx.moveTo(0, -320);
+              ctx.lineTo(-22, -160);
+              ctx.lineTo(24, -40);
+              ctx.lineTo(-10, p.y);
+              ctx.stroke();
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = 5;
+              ctx.stroke();
+            }
+          } else if (p.kind === 'ball_lightning') {
+            ctx.rotate(-p.rot);
+            // Orbiting crackling electric orb!
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.4)';
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 4;
+            ctx.shadowColor = '#38BDF8';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius * 0.75, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius * 0.34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FEF08A';
+            ctx.lineWidth = 3;
+            for (let k = 0; k < 4; k++) {
+              const a = this.time * 16 + k * 1.57;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+              ctx.lineTo(Math.cos(a + 0.3) * (p.radius * 0.9), Math.sin(a + 0.3) * (p.radius * 0.9));
+              ctx.stroke();
+            }
+          } else if (p.kind === 'boulder_proj') {
+            // Giant jagged granite boulder!
+            ctx.fillStyle = '#78716C';
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            for (let k = 0; k < 7; k++) {
+              const a = (k * Math.PI * 2) / 7;
+              const r = p.radius * (k % 2 === 0 ? 0.92 : 0.74);
+              if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+              else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = '#F59E0B';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-14, -10);
+            ctx.lineTo(4, 2);
+            ctx.lineTo(14, -6);
+            ctx.stroke();
+          } else if (p.kind === 'water_beam') {
+            ctx.rotate(-p.rot);
+            // High-pressure hydro cannon torrent!
+            const dir = p.vx >= 0 ? 1 : -1;
+            const g = ctx.createLinearGradient(-56 * dir, 0, 56 * dir, 0);
+            g.addColorStop(0, 'rgba(14, 165, 233, 0.2)');
+            g.addColorStop(0.5, '#0EA5E9');
+            g.addColorStop(1, '#E0F2FE');
+            ctx.fillStyle = g;
+            ctx.strokeStyle = '#0369A1';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-56, -20, 112, 40, 20);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.75)';
+            ctx.beginPath();
+            ctx.roundRect(-38, -8, 76, 10, 5);
+            ctx.fill();
+          } else if (p.kind === 'water_prison') {
+            ctx.rotate(-p.rot);
+            // Shimmering aqua water-prison bubble sphere + floor ring!
+            ctx.fillStyle = 'rgba(14, 165, 233, 0.26)';
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.78, p.radius * 0.28, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const rise = Math.max(0.25, 1 - (p.delay ?? 0) / 0.36);
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.44)';
+            ctx.strokeStyle = '#E0F2FE';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(0, p.y - 46 * rise, 52 * rise, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.beginPath();
+            ctx.ellipse(-18 * rise, p.y - 62 * rise, 12 * rise, 6 * rise, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.kind === 'tsunami_wave') {
+            ctx.rotate(-p.rot);
+            const dir = p.vx >= 0 ? 1 : -1;
+            ctx.scale(dir, 1);
+            // Towering curling ocean tsunami wave!
+            const g = ctx.createLinearGradient(0, -145, 0, 12);
+            g.addColorStop(0, '#E0F2FE');
+            g.addColorStop(0.3, '#0EA5E9');
+            g.addColorStop(1, '#1D4ED8');
+            ctx.fillStyle = g;
+            ctx.strokeStyle = '#0F172A';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(-78, 12);
+            ctx.quadraticCurveTo(-45, -135, 38, -142);
+            ctx.quadraticCurveTo(85, -135, 48, -82);
+            ctx.quadraticCurveTo(18, -96, 22, -48);
+            ctx.quadraticCurveTo(36, 0, 74, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(54, -108, 15, 0, Math.PI * 2);
+            ctx.arc(36, -124, 12, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.kind === 'tornado_proj' || p.kind === 'scroll_cyclone') {
+            ctx.rotate(-p.rot);
+            const tall = p.kind === 'scroll_cyclone' ? 195 : 155;
+            const colA = p.kind === 'scroll_cyclone' ? '#059669' : '#10B981';
+            const colB = p.kind === 'scroll_cyclone' ? '#6EE7B7' : '#A7F3D0';
+            for (let k = 0; k < 6; k++) {
+              const fy = -k * (tall / 6);
+              const fw = 28 + k * 14 + Math.sin(this.time * 22 + k) * 9;
+              ctx.strokeStyle = k % 2 === 0 ? colA : colB;
+              ctx.lineWidth = 8 - k * 0.7;
+              ctx.beginPath();
+              ctx.ellipse(Math.sin(this.time * 16 + k) * 8, fy, fw, fw * 0.28, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          } else if (p.kind === 'talisman_bomb') {
+            ctx.rotate(-p.rot);
+            // Glowing crimson-gold explosive paper talisman seal!
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.26)';
+            ctx.strokeStyle = '#EF4444';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.75, p.radius * 0.26, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FEF08A';
+            ctx.strokeStyle = '#DC2626';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-16, p.y - 52, 32, 46, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#DC2626';
+            ctx.font = '900 20px "Noto Sans SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('爆', 0, p.y - 22);
+          } else if (p.kind === 'ice_shard') {
+            ctx.rotate(-p.rot);
+            const dir = p.vx >= 0 ? 1 : -1;
+            ctx.scale(dir, 1);
+            // Sharp crystalline frost icicle lance!
+            ctx.fillStyle = '#BAE6FD';
+            ctx.strokeStyle = '#0284C7';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(40, 0);
+            ctx.lineTo(-14, -15);
+            ctx.lineTo(-34, 0);
+            ctx.lineTo(-14, 15);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(26, -2);
+            ctx.lineTo(-8, -8);
+            ctx.lineTo(-14, -2);
+            ctx.closePath();
+            ctx.fill();
+          } else if (p.kind === 'ice_wall') {
+            ctx.rotate(-p.rot);
+            // Towering jagged glacier ice spikes!
+            const rise = Math.max(0.25, 1 - (p.delay ?? 0) / 0.3);
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.3)';
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.78, p.radius * 0.28, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            [-42, 0, 42].forEach((ox, idx) => {
+              const h = (idx === 1 ? 145 : 108) * rise;
+              ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
+              ctx.strokeStyle = '#0284C7';
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.moveTo(ox - 24, p.y);
+              ctx.lineTo(ox, p.y - h);
+              ctx.lineTo(ox + 24, p.y);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            });
+          } else if (p.kind === 'star_meteor') {
+            ctx.rotate(-p.rot);
+            // Rainbow candy star meteor falling from sky!
+            ctx.fillStyle = 'rgba(244, 114, 182, 0.24)';
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.66, p.radius * 0.24, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const drop = Math.max(0, 1 - (p.delay ?? 0) / 0.44);
+            const sy = -36 + drop * (p.y + 10);
+            ctx.translate(0, sy);
+            ctx.rotate(this.time * 8);
+            ctx.fillStyle = p.color;
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            for (let k = 0; k < 10; k++) {
+              const r = k % 2 === 0 ? 30 : 14;
+              const a = (k * Math.PI) / 5 - Math.PI / 2;
+              if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+              else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else if (p.kind === 'ghost_fire') {
+            ctx.rotate(-p.rot);
+            // Eerie homing emerald-violet spectral cat flame!
+            ctx.fillStyle = '#7C3AED';
+            ctx.shadowColor = '#10B981';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.moveTo(0, -34);
+            ctx.quadraticCurveTo(28, -4, 18, 20);
+            ctx.quadraticCurveTo(0, 32, -18, 20);
+            ctx.quadraticCurveTo(-28, -4, 0, -34);
+            ctx.fill();
+            ctx.fillStyle = '#34D399';
+            ctx.beginPath();
+            ctx.arc(0, 4, 12, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.kind === 'black_hole') {
+            ctx.rotate(-p.rot);
+            // Swirling gravitational shadow black hole vortex!
+            ctx.translate(0, p.y - 36);
+            ctx.strokeStyle = '#A855F7';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.radius * 0.65, p.radius * 0.34, this.time * 4, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#10B981';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.radius * 0.45, p.radius * 0.24, -this.time * 6, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#09090B';
+            ctx.strokeStyle = '#E879F9';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(0, 0, 34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          } else if (p.kind === 'tea_stream') {
+            ctx.rotate(-p.rot);
+            // Scalding golden-amber British royal black tea jet!
+            ctx.fillStyle = '#D97706';
+            ctx.strokeStyle = '#78350F';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-52, -18, 104, 36, 18);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.roundRect(-34, -7, 68, 9, 4);
+            ctx.fill();
+          } else if (p.kind === 'royal_sword') {
+            ctx.rotate(-p.rot);
+            // Descending glowing golden Excalibur knight broadsword!
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+            ctx.strokeStyle = '#FACC15';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.62, p.radius * 0.22, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const drop = Math.max(0, 1 - (p.delay ?? 0) / 0.42);
+            const sy = -70 + drop * (p.y + 45);
+            ctx.fillStyle = '#E2E8F0';
+            ctx.strokeStyle = '#1D1815';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-8, sy - 64);
+            ctx.lineTo(8, sy - 64);
+            ctx.lineTo(10, sy + 18);
+            ctx.lineTo(0, sy + 38);
+            ctx.lineTo(-10, sy + 18);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FACC15';
+            ctx.beginPath();
+            ctx.roundRect(-24, sy - 74, 48, 12, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.roundRect(-6, sy - 98, 12, 26, 4);
+            ctx.fill();
+            ctx.stroke();
+          } else if (p.kind === 'venom_flower') {
+            ctx.rotate(-p.rot);
+            // Giant jungle venomous thorn blossom erupting from ground!
+            ctx.fillStyle = 'rgba(22, 163, 74, 0.28)';
+            ctx.strokeStyle = '#22C55E';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.ellipse(0, p.y, p.radius * 0.78, p.radius * 0.28, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const bloom = Math.max(0.3, 1 - (p.delay ?? 0) / 0.36);
+            ctx.translate(0, p.y - 26 * bloom);
+            for (let k = 0; k < 5; k++) {
+              const a = (k * Math.PI * 2) / 5 + this.time * 3;
+              ctx.fillStyle = k % 2 === 0 ? '#16A34A' : '#A855F7';
+              ctx.strokeStyle = '#1D1815';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.ellipse(Math.cos(a) * 26 * bloom, Math.sin(a) * 18 * bloom, 22 * bloom, 12 * bloom, a, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.arc(0, 0, 14 * bloom, 0, Math.PI * 2);
+            ctx.fill();
           } else if (p.kind === 'cup') {
             ctx.fillStyle = '#FFFFFF';
             ctx.beginPath();
@@ -7185,6 +8122,137 @@ export class DuelEngine {
         ctx.beginPath();
         ctx.arc(0, 0, r * 0.65, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (v.kind === 'scroll_pillar') {
+        // Towering Heaven-Piercing Secret Scroll Light Pillar!
+        ctx.translate(v.x, v.y);
+        const w = 68 + progress * 44;
+        const g = ctx.createLinearGradient(0, -340, 0, 18);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.35, v.color);
+        g.addColorStop(1, '#FFFFFF');
+        ctx.fillStyle = g;
+        ctx.fillRect(-w / 2, -340, w, 355);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 5 * alpha;
+        ctx.beginPath();
+        ctx.ellipse(0, 4, w * 0.9, w * 0.28, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (v.kind === 'flame_breath') {
+        // Roaring Volcanic Flamethrower Cone (大橘喷火炮!)
+        ctx.translate(v.x, v.y);
+        ctx.scale(v.facing, 1);
+        const reach = 270 + progress * 90;
+        const g = ctx.createLinearGradient(0, 0, reach, 0);
+        g.addColorStop(0, '#FEF08A');
+        g.addColorStop(0.45, '#F97316');
+        g.addColorStop(1, 'rgba(220, 38, 38, 0.1)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.quadraticCurveTo(reach * 0.55, -72, reach, -46);
+        ctx.lineTo(reach + 18, 0);
+        ctx.lineTo(reach, 46);
+        ctx.quadraticCurveTo(reach * 0.55, 72, 0, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(reach * 0.58, -18);
+        ctx.lineTo(reach * 0.58, 18);
+        ctx.lineTo(0, 6);
+        ctx.closePath();
+        ctx.fill();
+      } else if (v.kind === 'magma_pillar') {
+        // Erupting Volcanic Magma Geyser Column!
+        ctx.translate(v.x, v.y);
+        const h = (0.5 + Math.min(1, progress * 2) * 0.5) * 210;
+        const g = ctx.createLinearGradient(0, 0, 0, -h);
+        g.addColorStop(0, '#DC2626');
+        g.addColorStop(0.55, '#F97316');
+        g.addColorStop(1, '#FEF08A');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-42, 0);
+        ctx.lineTo(-58, -h);
+        ctx.lineTo(58, -h);
+        ctx.lineTo(42, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (v.kind === 'rock_spike') {
+        // Jagged Cracked Granite Earth-Spike (缅因地裂崩山!)
+        ctx.translate(v.x, v.y);
+        const h = (0.45 + Math.min(1, progress * 2.4) * 0.55) * 155;
+        ctx.fillStyle = '#78716C';
+        ctx.strokeStyle = '#1D1815';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-34, 4);
+        ctx.lineTo(-14, -h * 0.72);
+        ctx.lineTo(0, -h);
+        ctx.lineTo(18, -h * 0.68);
+        ctx.lineTo(34, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -h + 14);
+        ctx.lineTo(-6, -h * 0.45);
+        ctx.lineTo(8, -10);
+        ctx.stroke();
+      } else if (v.kind === 'sakura_vortex') {
+        // Swirling Pink-Gold Sakura Petal Barrier Storm (三花樱花风暴!)
+        ctx.translate(v.x, v.y);
+        const r = 65 + progress * 195;
+        ctx.strokeStyle = '#EC4899';
+        ctx.lineWidth = 6 * alpha;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let k = 0; k < 10; k++) {
+          const a = this.time * 7 + (k * Math.PI * 2) / 10;
+          const px = Math.cos(a) * r * 0.85;
+          const py = Math.sin(a) * r * 0.32 - (k % 3) * 28;
+          ctx.fillStyle = k % 2 === 0 ? '#F9A8D4' : '#FACC15';
+          ctx.beginPath();
+          ctx.ellipse(px, py, 10, 5, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (v.kind === 'vine_whip') {
+        // Sweeping Thorny Emerald Jungle Vine Whip (豹猫狂野荆棘地藤!)
+        ctx.translate(v.x, v.y);
+        ctx.scale(v.facing, 1);
+        const reach = 320;
+        ctx.strokeStyle = '#14532D';
+        ctx.lineWidth = 14 * alpha;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(reach * 0.32, -48, reach * 0.68, 42, reach, -12);
+        ctx.stroke();
+        ctx.strokeStyle = '#4ADE80';
+        ctx.lineWidth = 6 * alpha;
+        ctx.stroke();
+        for (let k = 1; k <= 5; k++) {
+          const tx = (reach / 6) * k;
+          ctx.fillStyle = '#FACC15';
+          ctx.beginPath();
+          ctx.moveTo(tx, -6);
+          ctx.lineTo(tx + 8, -22);
+          ctx.lineTo(tx + 14, -4);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (v.kind === 'rainbow_trail') {
+        // Dazzling 5-band Rainbow Skid Trail (曼基康彩虹滑铲!)
+        ctx.translate(v.x, v.y);
+        const bands = ['#EF4444', '#F59E0B', '#FACC15', '#22C55E', '#38BDF8'];
+        bands.forEach((col, idx) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(-55, -24 + idx * 9, 110, 9);
+        });
       } else if (v.kind === 'cat_bowl') {
         ctx.translate(v.x, v.y);
         ctx.fillStyle = '#CBD5E1';
@@ -7272,6 +8340,8 @@ export class DuelEngine {
       maxCdSummon: f.summon.cooldown,
       summonQueue: [...f.summonQueue] as [SummonId, SummonId, SummonId],
       summonIdx: f.summonIdx,
+      summonsUsed: this.config.mode === 'practice' ? 0 : (f.id === 1 ? this.p1SummonsUsed : this.p2SummonsUsed),
+      summonsTotal: this.config.mode === 'practice' ? 99 : 3,
       cdSub: f.cdSub,
       maxCdSub: SUB_COOLDOWN,
       cdGum: f.cdGum,

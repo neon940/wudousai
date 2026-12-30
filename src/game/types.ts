@@ -87,7 +87,7 @@ export interface SkillMeta {
   desc: string;
   slideName?: string; // 技能滑普攻 alternate move name!
   slideDesc?: string;
-  tags?: ('摸奖' | '抓取' | '防反' | '霸体' | '隐身' | '位移')[];
+  tags?: string[];
   cooldown: number; // seconds
   staminaCost: number;
   accent: string;

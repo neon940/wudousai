@@ -136,9 +136,9 @@ function summonIcon(id: SummonId): string {
 }
 
 function tagClass(tag: string): string {
-  if (tag.includes('抓')) return 'grab';
-  if (tag.includes('反') || tag.includes('盾') || tag.includes('霸')) return 'parry';
-  if (tag.includes('摸') || tag.includes('远') || tag.includes('消')) return 'poke';
+  if (tag.includes('抓') || tag.includes('锁') || tag.includes('水牢') || tag.includes('黑洞')) return 'grab';
+  if (tag.includes('反') || tag.includes('盾') || tag.includes('霸') || tag.includes('冰封')) return 'parry';
+  if (tag.includes('摸') || tag.includes('远') || tag.includes('雷') || tag.includes('水') || tag.includes('火') || tag.includes('风') || tag.includes('剑') || tag.includes('藤') || tag.includes('符') || tag.includes('星')) return 'poke';
   return '';
 }
 
@@ -379,7 +379,7 @@ function renderLobby(): void {
           <div class="brand-seal">吴</div>
           <div>
             <h1 class="brand-title">吴斗赛</h1>
-            <div class="brand-sub">3猫3通灵 BO3 · 每猫独立秘卷 · 技能滑普攻 & 组合技 · 12猫9通灵 · 🏆 胜场 ${records.totalWins} | 🔥 最高连胜 ${records.bestArcadeStreak}</div>
+            <div class="brand-sub">3猫共用3通灵 BO3 · 每猫独立秘卷 · 技能互滑=组合技 / 滑普攻=变招 · 12元素猫9通灵 · 🏆 胜场 ${records.totalWins} | 🔥 最高连胜 ${records.bestArcadeStreak}</div>
           </div>
         </div>
 
@@ -455,16 +455,16 @@ function renderLobby(): void {
       </section>
 
       <section class="arena-strip" style="background:#fff7ed;">
-        <span class="strip-label" style="background:#f59e0b;color:#1d1815;">⚡ 3通灵队列 (${
+        <span class="strip-label" style="background:#f59e0b;color:#1d1815;">⚡ 全队3猫共用3通灵 (${
           state.activeSlot === 1 ? 'P1 红方' : state.mode === 'ai' ? 'AI 蓝方' : 'P2 蓝方'
-        })</span>
+        } · 整场BO3共3次)</span>
         ${sq.summons
           .map((sid, idx) => {
             const s = getSummon(sid);
             return `<button class="summon-queue-btn ${state.activeSummonIdx === idx ? 'active' : ''}" data-sum-slot="${idx}">${SUMMON_SLOT_LABELS[idx]}: ${summonIcon(s.id)}${s.shortName}</button>`;
           })
           .join('')}
-        <span style="font-size:11px;font-weight:800;color:#9a3412;">点上方槽位再选下方通灵：</span>
+        <span style="font-size:11px;font-weight:800;color:#9a3412;">3猫共享此队列 ①→②→③，点槽位替换：</span>
         ${SUMMONS.map((s) => {
           const isCur = sq.summons[state.activeSummonIdx] === s.id;
           return `<button class="arena-pill ${isCur ? 'active' : ''}" data-pick-summon="${s.id}" title="${s.desc}">${summonIcon(s.id)}${s.shortName}</button>`;
@@ -552,7 +552,7 @@ function renderLobby(): void {
             <button class="builder-tab ${state.activeTab === 'look' ? 'active' : ''}" data-tab="look">2. 捏外形</button>
             <button class="builder-tab ${state.activeTab === 'scroll' ? 'active' : ''}" data-tab="scroll">3. 秘卷(独)</button>
             <button class="builder-tab ${state.activeTab === 'patch' ? 'active' : ''}" data-tab="patch">4. 奇葩代码</button>
-            <button class="builder-tab ${state.activeTab === 'summon' ? 'active' : ''}" data-tab="summon">5. 3通灵(9)</button>
+            <button class="builder-tab ${state.activeTab === 'summon' ? 'active' : ''}" data-tab="summon">5. 共用通灵(3)</button>
           </div>
 
           <div id="builder-content">
@@ -560,11 +560,11 @@ function renderLobby(): void {
           </div>
 
           <div class="controls-guide">
-            <span><strong>P1 操作：</strong><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走位 · <kbd>J</kbd> 稳连5A · <kbd>K</kbd> 技1 · <kbd>L</kbd> 技2（<strong>按技后速按J=滑普攻变招!</strong>）· <kbd>;</kbd>/<kbd>N</kbd> 或 <kbd>K+L</kbd> <strong>🔥组合技</strong> · <kbd>E</kbd> 📜秘卷 · <kbd>U</kbd> 替身(-1豆) · <kbd>I</kbd> 3通灵轮换 · <kbd>H</kbd> 口香糖 · <kbd>Q</kbd> 瞬步 · <kbd>O</kbd> 4豆奥义(终结不接技)</span>
+            <span><strong>P1 操作：</strong><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走位 · <kbd>J</kbd> 稳连5A · <kbd>K</kbd> 技1 · <kbd>L</kbd> 技2（<strong>按技后速按J=滑普攻变招 · 同按/速按K+L=🔥组合技!</strong>）· <kbd>E</kbd> 📜秘卷 · <kbd>U</kbd> 替身(-1豆) · <kbd>I</kbd> 全队共用通灵(3次) · <kbd>H</kbd> 口香糖 · <kbd>Q</kbd> 瞬步 · <kbd>O</kbd> 4豆奥义</span>
             ${
               state.mode === 'pvp'
-                ? '<span><strong>P2 操作：</strong><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 走位 · <kbd>1</kbd>普攻 <kbd>2</kbd>技1 <kbd>3</kbd>技2 <kbd>4</kbd>秘卷 <kbd>5</kbd>替身 <kbd>6</kbd>通灵 <kbd>7</kbd>口香糖 <kbd>8</kbd>奥义 <kbd>9</kbd>组合技 <kbd>0</kbd>瞬步</span>'
-                : '<span><strong>手机火影手感：</strong>按住<strong>技能1 / 技能2 朝普攻键滑动</strong>即可触发专属<strong>滑普攻变招</strong>！两技能全亮时点<strong>🔥组合技</strong>或互滑秒发合击！</span>'
+                ? '<span><strong>P2 操作：</strong><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 走位 · <kbd>1</kbd>普攻 <kbd>2</kbd>技1 <kbd>3</kbd>技2（<kbd>2+3</kbd>组合技） <kbd>4</kbd>秘卷 <kbd>5</kbd>替身 <kbd>6</kbd>共用通灵 <kbd>7</kbd>口香糖 <kbd>8</kbd>奥义 <kbd>0</kbd>瞬步</span>'
+                : '<span><strong>手机火影手感：</strong>按住<strong>技能1 / 技能2 滑向普攻</strong>触发<strong>滑普攻变招</strong>！双技能全亮时<strong>技能1↔技能2 互滑</strong>即发<strong>🔥合体组合技</strong>！</span>'
             }
           </div>
         </section>
@@ -750,10 +750,10 @@ function renderBuilderTabContent(f: FighterLoadout, sq: SquadConfig): string {
     `;
   }
 
-  // Summon tab (3-summon cycling queue)
+  // Shared 3-Summon Team Pool tab (3 cats share 3 total summons across the whole BO3 match!)
   return `
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;">
-      <span style="font-size:12px;font-weight:900;color:#92400e;">选择要替换的通灵槽位（战局内按 ①→②→③ 顺次召唤）：</span>
+      <span style="font-size:12px;font-weight:900;color:#92400e;">⚡ 全队 3 猫共用 3 只通灵（整场 BO3 按 ①→②→③ 消耗，共 3 次，换猫继承剩余次数）：</span>
       ${sq.summons
         .map((sid, idx) => {
           const s = getSummon(sid);
@@ -1062,7 +1062,6 @@ function bindLobbyEvents(): void {
       else sound.uiClick(640);
       const sq = activeSquad();
       sq.summons[state.activeSummonIdx] = id;
-      sq.cats[state.activeSummonIdx].summonId = id;
       syncOnlineLobby();
       render();
     };
@@ -1273,6 +1272,7 @@ function renderBattle(): void {
                 <span id="p1-status" class="hud-status-tag" style="display:none"></span>
               </div>
               <div class="win-stars">
+                <div id="p1-sum-pips" class="hud-sum-pips" title="全队3猫共用通灵剩余"></div>
                 <div id="p1-squad-pips" class="hud-squad-pips"></div>
                 <span id="p1-star-1" class="win-star"></span>
                 <span id="p1-star-2" class="win-star"></span>
@@ -1314,6 +1314,7 @@ function renderBattle(): void {
                 <span id="p2-star-1" class="win-star"></span>
                 <span id="p2-star-2" class="win-star"></span>
                 <div id="p2-squad-pips" class="hud-squad-pips"></div>
+                <div id="p2-sum-pips" class="hud-sum-pips" title="全队3猫共用通灵剩余"></div>
               </div>
             </div>
             <div class="hp-bar-outer">
@@ -1403,15 +1404,11 @@ function renderBattle(): void {
             </button>
             <button id="nb-sk1" class="naruto-btn nb-sk1" data-slide-skill="skill1">
               <span id="nbl-sk1" class="nb-title">技1</span>
-              <span id="nbcd-sk1" class="nb-cd">滑A变招</span>
+              <span id="nbcd-sk1" class="nb-cd">滑A/滑2</span>
             </button>
             <button id="nb-sk2" class="naruto-btn nb-sk2" data-slide-skill="skill2">
               <span id="nbl-sk2" class="nb-title">技2</span>
-              <span id="nbcd-sk2" class="nb-cd">滑A变招</span>
-            </button>
-            <button id="nb-combo" class="naruto-btn nb-combo" data-touch-act="combo_skill">
-              <span id="nbl-combo" class="nb-title">组合技</span>
-              <span id="nbcd-combo" class="nb-cd">1+2技</span>
+              <span id="nbcd-sk2" class="nb-cd">滑A/滑1</span>
             </button>
             <button id="nb-scroll" class="naruto-btn nb-scroll" data-touch-act="scroll">
               <span id="nbl-scroll" class="nb-title">秘卷</span>
@@ -1448,20 +1445,15 @@ function renderBattle(): void {
             <div class="skill-name">稳连5A</div>
             <div class="skill-cd-label">1A~5A</div>
           </button>
-          <button id="btn-sk1" class="skill-btn" data-act="skill1">
+          <button id="btn-sk1" class="skill-btn" data-act="skill1" title="按K发1技 · 速按K→J滑普攻变招 · K+L合发组合技">
             <span class="skill-key">K</span>
             <div id="lbl-sk1" class="skill-name">技能1</div>
-            <div id="cd-sk1" class="skill-cd-label">滑J变招</div>
+            <div id="cd-sk1" class="skill-cd-label">滑J / K+L合</div>
           </button>
-          <button id="btn-sk2" class="skill-btn" data-act="skill2">
+          <button id="btn-sk2" class="skill-btn" data-act="skill2" title="按L发2技 · 速按L→J滑普攻变招 · K+L合发组合技">
             <span class="skill-key">L</span>
             <div id="lbl-sk2" class="skill-name">技能2</div>
-            <div id="cd-sk2" class="skill-cd-label">滑J变招</div>
-          </button>
-          <button id="btn-combo" class="skill-btn" data-act="combo_skill" title="技1与技2均就绪时按 ; / N 或 K+L 触发合体组合技！">
-            <span class="skill-key">; / N</span>
-            <div id="lbl-combo" class="skill-name">🔥组合技</div>
-            <div id="cd-combo" class="skill-cd-label">1+2技</div>
+            <div id="cd-sk2" class="skill-cd-label">滑J / K+L合</div>
           </button>
           <button id="btn-scroll" class="skill-btn scroll-btn" data-act="scroll">
             <span class="skill-key">E</span>
@@ -1768,6 +1760,7 @@ function bindNarutoTouchControls(): void {
       activePid = null;
       btn.classList.remove('pressed', 'sliding-armed');
       atkBtn?.classList.remove('slide-target');
+      otherSkillBtn?.classList.remove('combo-slide-target');
     };
 
     btn.addEventListener('pointerdown', (e) => {
@@ -1777,6 +1770,9 @@ function bindNarutoTouchControls(): void {
       fired = false;
       btn.classList.add('pressed', 'sliding-armed');
       atkBtn?.classList.add('slide-target');
+      if (btn.classList.contains('combo-ready') && otherSkillBtn) {
+        otherSkillBtn.classList.add('combo-slide-target');
+      }
       btn.setPointerCapture(e.pointerId);
     });
 
@@ -1787,7 +1783,7 @@ function bindNarutoTouchControls(): void {
         fired = true;
         duelEngine?.triggerMobileOrClickAction(skillKey === 'skill1' ? 'skill1_slide' : 'skill2_slide');
         cleanup();
-      } else if (pointInsideEl(otherSkillBtn, e.clientX, e.clientY, 8)) {
+      } else if (pointInsideEl(otherSkillBtn, e.clientX, e.clientY, 14)) {
         fired = true;
         duelEngine?.triggerMobileOrClickAction('combo_skill');
         cleanup();
@@ -1890,7 +1886,7 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     if (moveEl && moveEl.dataset.breedId !== moveSig) {
       moveEl.dataset.breedId = moveSig;
       const moves = PA_MOVE_NAMES[snap.p1.breed.id] ?? ['1A', '2A', '3A', '4A', '5A'];
-      moveEl.innerHTML = `<strong>5A稳连：</strong>${moves.join('→')} | <strong>滑普攻(K→J / L→J)：</strong>${snap.p1.breed.skill1.slideName ?? ''} / ${snap.p1.breed.skill2.slideName ?? ''} | <strong>🔥组合技(;/N)：</strong>${snap.p1.breed.comboSkillName}`;
+      moveEl.innerHTML = `<strong>5A稳连：</strong>${moves.join('→')} | <strong>滑普攻(K→J/L→J)：</strong>${snap.p1.breed.skill1.slideName ?? ''} / ${snap.p1.breed.skill2.slideName ?? ''} | <strong>🔥技能互滑/K+L组合技：</strong>${snap.p1.breed.comboSkillName}`;
     }
   }
 
@@ -1966,6 +1962,27 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
       }
     }
 
+    const sumPipsEl = document.getElementById(`${prefix}-sum-pips`);
+    if (sumPipsEl) {
+      if (isPractice) {
+        sumPipsEl.innerHTML = '';
+      } else {
+        const sSig = `${f.summonsUsed}_${f.summonQueue.join(',')}`;
+        if (sumPipsEl.dataset.sig !== sSig) {
+          sumPipsEl.dataset.sig = sSig;
+          sumPipsEl.innerHTML = f.summonQueue
+            .map((sid, idx) => {
+              const spent = idx < f.summonsUsed;
+              const nextUp = idx === f.summonsUsed;
+              const ico = summonIcon(sid).trim();
+              const nm = getSummon(sid).shortName;
+              return `<span class="hud-sum-pip ${spent ? 'spent' : nextUp ? 'next' : ''}" title="共用通灵${idx + 1}：${nm}${spent ? ' (已用)' : ''}">${ico}</span>`;
+            })
+            .join('');
+        }
+      }
+    }
+
     const statusEl = document.getElementById(`${prefix}-status`);
     if (statusEl) {
       statusEl.style.display = f.statusTag ? 'inline-block' : 'none';
@@ -1992,19 +2009,19 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
 
   // Skill dock & Naruto Mobile Touch controls mirror YOUR fighter!
   const me = state.mode === 'online' && net.role === 'guest' ? snap.p2 : snap.p1;
+  const sumRemain = Math.max(0, me.summonsTotal - me.summonsUsed);
+  const sumExhausted = !isPractice && sumRemain <= 0;
   const sumNum = ['①', '②', '③'][me.summonIdx % 3] ?? '①';
   set('lbl-sk1', me.breed.skill1.shortName);
   set('lbl-sk2', me.breed.skill2.shortName);
-  set('lbl-combo', '🔥' + me.breed.comboSkillName.slice(0, 4));
   set('lbl-scroll', `${me.scroll.icon}${me.scroll.shortName.replace('秘卷·', '')}`);
-  set('lbl-sum', `${sumNum}${me.summon.shortName}`);
+  set('lbl-sum', sumExhausted ? '通灵耗尽' : `${sumNum}${me.summon.shortName}`);
   set('lbl-ult', me.breed.ultimate.shortName);
 
   set('nbl-sk1', me.breed.skill1.shortName);
   set('nbl-sk2', me.breed.skill2.shortName);
-  set('nbl-combo', '组合技');
   set('nbl-scroll', me.scroll.shortName.replace('秘卷·', ''));
-  set('nbl-sum', `${sumNum}${me.summon.shortName.slice(0, 2)}`);
+  set('nbl-sum', sumExhausted ? '通灵0/3' : `${sumNum}${me.summon.shortName.slice(0, 2)}`);
   set('nbl-ult', me.breed.ultimate.shortName);
 
   const syncSkill = (btnId: string, cdId: string, cd: number, readyText: string) => {
@@ -2020,29 +2037,15 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     }
   };
 
-  syncSkill('btn-sk1', 'cd-sk1', me.cdSkill1, '滑J变招');
-  syncSkill('btn-sk2', 'cd-sk2', me.cdSkill2, '滑J变招');
-  syncSkill('nb-sk1', 'nbcd-sk1', me.cdSkill1, '滑A变招');
-  syncSkill('nb-sk2', 'nbcd-sk2', me.cdSkill2, '滑A变招');
+  syncSkill('btn-sk1', 'cd-sk1', me.cdSkill1, me.comboSkillReady ? '🔥K+L合击' : '滑J变招');
+  syncSkill('btn-sk2', 'cd-sk2', me.cdSkill2, me.comboSkillReady ? '🔥K+L合击' : '滑J变招');
+  syncSkill('nb-sk1', 'nbcd-sk1', me.cdSkill1, me.comboSkillReady ? '🔥互滑' : '滑A变招');
+  syncSkill('nb-sk2', 'nbcd-sk2', me.cdSkill2, me.comboSkillReady ? '🔥互滑' : '滑A变招');
 
-  // Fusion Combo Skill (ready when BOTH Skill 1 & Skill 2 are ready!)
-  const syncCombo = (btnId: string, lblId: string) => {
-    const btn = document.getElementById(btnId);
-    const lbl = document.getElementById(lblId);
-    if (!btn || !lbl) return;
-    const ready = me.comboSkillReady;
-    btn.classList.toggle('combo-ready', ready);
-    btn.classList.toggle('on-cd', !ready);
-    lbl.textContent = ready ? '🔥可合击!' : '需双技就绪';
-  };
-  syncCombo('btn-combo', 'cd-combo');
-  const nbComboBtn = document.getElementById('nb-combo');
-  const nbComboLbl = document.getElementById('nbcd-combo');
-  if (nbComboBtn && nbComboLbl) {
-    nbComboBtn.classList.toggle('combo-ready', me.comboSkillReady);
-    nbComboBtn.classList.toggle('on-cd', !me.comboSkillReady);
-    nbComboLbl.textContent = me.comboSkillReady ? '可合击!' : '双技CD';
-  }
+  // Highlight Skill 1 & Skill 2 with golden combo-ready rim when Skill-Slide-to-Skill Fusion Combo is available!
+  ['btn-sk1', 'btn-sk2', 'nb-sk1', 'nb-sk2'].forEach((id) => {
+    document.getElementById(id)?.classList.toggle('combo-ready', me.comboSkillReady);
+  });
 
   syncSkill('btn-scroll', 'cd-scroll', me.cdScroll, '秘卷就绪');
   syncSkill('nb-scroll', 'nbcd-scroll', me.cdScroll, '就绪');
@@ -2065,10 +2068,27 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
   syncSub('btn-sub', 'cd-sub', '可替身');
   syncSub('nb-sub', 'nbcd-sub', '-1豆');
 
-  syncSkill('btn-sum', 'cd-sum', me.cdSummon, `队列${(me.summonIdx % 3) + 1}/3`);
+  // Shared 3-Summon Team Pool button state!
+  const syncSummonBtn = (btnId: string, lblId: string, compact: boolean) => {
+    const btn = document.getElementById(btnId);
+    const lbl = document.getElementById(lblId);
+    if (!btn || !lbl) return;
+    if (sumExhausted) {
+      btn.classList.add('on-cd');
+      lbl.textContent = compact ? '已用完' : '全队 0/3';
+    } else if (me.cdSummon > 0.05) {
+      btn.classList.add('on-cd');
+      lbl.textContent = `${me.cdSummon.toFixed(1)}s`;
+    } else {
+      btn.classList.remove('on-cd');
+      lbl.textContent = isPractice ? '∞ 练习' : compact ? `剩${sumRemain}/3` : `全队剩${sumRemain}/3`;
+    }
+  };
+  syncSummonBtn('btn-sum', 'cd-sum', false);
+  syncSummonBtn('nb-sum', 'nbcd-sum', true);
+
   syncSkill('btn-gum', 'cd-gum', me.cdGum, '嚼一嚼回血');
   syncSkill('btn-dash', 'cd-dash', me.cdDash, '躲大运');
-  syncSkill('nb-sum', 'nbcd-sum', me.cdSummon, `${(me.summonIdx % 3) + 1}/3`);
   syncSkill('nb-gum', 'nbcd-gum', me.cdGum, '回血');
   syncSkill('nb-dash', 'nbcd-dash', me.cdDash, '闪避');
 
@@ -2089,13 +2109,14 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
   if (p2Dock) {
     const p2 = snap.p2;
     const fmt = (cd: number, label: string) => (cd > 0.05 ? `${label}:${cd.toFixed(1)}s` : `${label}:就绪`);
+    const p2Rem = Math.max(0, p2.summonsTotal - p2.summonsUsed);
     p2Dock.innerHTML = `
       <span style="color:var(--p2);font-weight:900;">P2 状态：</span>
       <span>[2]${fmt(p2.cdSkill1, p2.breed.skill1.shortName)}</span>
       <span>[3]${fmt(p2.cdSkill2, p2.breed.skill2.shortName)}</span>
+      <span>[2+3]${p2.comboSkillReady ? '🔥组合技:可合击' : '组合技:CD'}</span>
       <span>[4]${fmt(p2.cdScroll, p2.scroll.shortName.replace('秘卷·', ''))}</span>
-      <span>[9]${p2.comboSkillReady ? '🔥组合技:可放' : '组合技:CD'}</span>
-      <span>[6]${fmt(p2.cdSummon, p2.summon.shortName)}</span>
+      <span>[6]共用通灵:${p2Rem > 0 ? `${p2.summon.shortName}(剩${p2Rem}/3)` : '已用完'}</span>
       <span>[8]奥义:${Math.floor(p2.chakra)}/4豆</span>
     `;
   }

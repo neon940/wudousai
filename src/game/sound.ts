@@ -580,6 +580,123 @@ class SoundEngine {
     src.start(t);
   }
 
+  public fireWhoosh(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.34);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(340, t);
+    filter.frequency.exponentialRampToValueAtTime(1100, t + 0.12);
+    filter.frequency.exponentialRampToValueAtTime(220, t + 0.33);
+    filter.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+  }
+
+  public thunderCrack(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.28);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1400, t);
+    filter.frequency.exponentialRampToValueAtTime(240, t + 0.26);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.34, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(980, t);
+    osc.frequency.exponentialRampToValueAtTime(95, t + 0.18);
+    og.gain.setValueAtTime(0.18, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+    osc.connect(og).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.2);
+  }
+
+  public waterBlast(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.38);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(900, t);
+    filter.frequency.exponentialRampToValueAtTime(2400, t + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(480, t + 0.36);
+    filter.Q.value = 1.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.3, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+  }
+
+  public windHowl(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.36);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(420, t);
+    filter.frequency.exponentialRampToValueAtTime(1650, t + 0.2);
+    filter.frequency.exponentialRampToValueAtTime(520, t + 0.35);
+    filter.Q.value = 4.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.26, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+  }
+
+  public rockSmash(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(145, t);
+    osc.frequency.exponentialRampToValueAtTime(34, t + 0.24);
+    g.gain.setValueAtTime(0.36, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.27);
+  }
+
+  public swordRing(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [1174.6, 1760, 2349.3].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + i * 0.02);
+      g.gain.setValueAtTime(0.12, t + i * 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.02 + 0.28);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t + i * 0.02);
+      osc.stop(t + i * 0.02 + 0.3);
+    });
+  }
+
   public truckHorn(): void {
     const ctx = this.ensure();
     if (!ctx) return;

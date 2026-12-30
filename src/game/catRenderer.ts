@@ -37,6 +37,7 @@ export interface CatPose {
   catnipDizzy?: boolean; // High on Catnip Cloud (hearts & spirals!)
   parryStance?: boolean; // Glowing emerald hex guard-counter barrier!
   grabbed?: boolean; // Purple armor-shattering grab lock ring!
+  grabProgress?: number; // 0..1 remaining Grab Hold animation progress!
   frozenIce?: boolean; // Frozen solid in ice by Frost Scroll!
   castColor?: string; // Crisp startup cast-ring glow so skill releases are 100% readable!
   pancake?: boolean; // Flattened into a hilarious flat Cat Pancake (猫饼) by Dayun Truck!
@@ -124,6 +125,12 @@ export function drawCat(
     ctx.translate(Math.sin(pose.time * 34) * 28 * scale, -26 * scale);
     ctx.rotate(Math.sin(pose.time * 28) * 1.15);
     ctx.translate(0, 22 * scale);
+  }
+
+  // True Grab mid-air suspended struggling animation!
+  if (pose.grabbed) {
+    ctx.translate(Math.sin(pose.time * 52) * 5.5 * scale, -10 * scale);
+    ctx.rotate(Math.sin(pose.time * 38) * 0.22);
   }
 
   // Bespoke 5-hit Normal Attack choreography per Cat Breed (7 cats × 5 distinct moves)!
@@ -467,14 +474,18 @@ export function drawCat(
     ctx.restore();
   }
 
-  // Purple Armor-Shattering Grab Lock Ring!
+  // Purple Armor-Shattering Grab Lock Aura!
   if (pose.grabbed) {
     ctx.save();
-    ctx.strokeStyle = '#A855F7';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([7, 5]);
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.24)';
+    ctx.strokeStyle = '#C084FC';
+    ctx.lineWidth = 4.5;
+    ctx.shadowColor = '#A855F7';
+    ctx.shadowBlur = 16;
+    ctx.setLineDash([8, 5]);
     ctx.beginPath();
-    ctx.ellipse(2, -24, m.bw + 16, m.bh + 16, -pose.time * 5, 0, Math.PI * 2);
+    ctx.ellipse(2, -24, m.bw + 18, m.bh + 18, -pose.time * 6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
     ctx.restore();
   }
@@ -955,6 +966,53 @@ export function drawCat(
   }
 
   ctx.restore();
+
+  // Visible Naruto Sealing-Chain Grab Hold Animation + Live Countdown Ring!
+  if (pose.grabbed && !pose.stiffDingDongJi) {
+    ctx.save();
+    ctx.translate(x, y - 34 * scale);
+    const prog = Math.max(0.05, Math.min(1, pose.grabProgress ?? 1));
+    // Glowing X-shaped purple sealing chains wrapping tight across the grabbed cat!
+    ctx.strokeStyle = '#6B21A8';
+    ctx.lineWidth = 9 * scale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-42 * scale, -26 * scale);
+    ctx.lineTo(42 * scale, 26 * scale);
+    ctx.moveTo(42 * scale, -26 * scale);
+    ctx.lineTo(-42 * scale, 26 * scale);
+    ctx.stroke();
+    ctx.strokeStyle = '#E879F9';
+    ctx.lineWidth = 3.8 * scale;
+    ctx.setLineDash([10 * scale, 7 * scale]);
+    ctx.lineDashOffset = -pose.time * 55;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Shrinking circular grab-duration countdown gauge!
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#C084FC';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+    ctx.stroke();
+    // Bold comic lock pill above head
+    ctx.fillStyle = '#3B0764';
+    ctx.strokeStyle = '#E879F9';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-52, -74 * scale, 104, 24, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F5D0FE';
+    ctx.font = '900 13px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🔒 抓取锁定!', 0, -74 * scale + 16);
+    ctx.restore();
+  }
 
   // Frozen solid in crystalline ice block when hit by 秘卷·冻雪!
   if (pose.frozenIce && !pose.stiffDingDongJi) {
