@@ -7,6 +7,7 @@ import {
   BODY_OPTIONS,
   BREEDS,
   cloneAppearance,
+  createDefaultSquad,
   EAR_OPTIONS,
   EYE_OPTIONS,
   EYE_SWATCHES,
@@ -14,11 +15,13 @@ import {
   getArena,
   getBreed,
   getPatch,
+  getScroll,
   getSummon,
   PA_MOVE_NAMES,
   PATTERN_OPTIONS,
   QUIRKY_PATCHES,
   randomAppearance,
+  SCROLLS,
   SUMMONS,
   TAIL_OPTIONS,
 } from './game/data';
@@ -34,11 +37,13 @@ import type {
   GameMode,
   MatchConfig,
   PracticeDummyMode,
+  ScrollId,
+  SquadConfig,
   SummonId,
 } from './game/types';
 
 type Screen = 'lobby' | 'battle';
-type BuilderTab = 'breed' | 'look' | 'patch' | 'summon';
+type BuilderTab = 'breed' | 'look' | 'scroll' | 'patch' | 'summon';
 
 interface AppState {
   screen: Screen;
@@ -47,9 +52,11 @@ interface AppState {
   arenaChoice: ArenaId | 'random';
   arenaSize: ArenaSize;
   activeSlot: 1 | 2;
+  activeCatIdx: 0 | 1 | 2;
+  activeSummonIdx: 0 | 1 | 2;
   activeTab: BuilderTab;
-  p1: FighterLoadout;
-  p2: FighterLoadout;
+  squadP1: SquadConfig;
+  squadP2: SquadConfig;
   previewAttackTimer: number;
   previewComboStep: number;
   shakeEnabled: boolean;
@@ -102,12 +109,19 @@ function saveRecords(rec: CareerRecords): void {
 const records: CareerRecords = loadRecords();
 let lastRecordedMatchSig = '';
 
+const CAT_SLOT_LABELS: readonly [string, string, string] = ['①先锋', '②中坚', '③大将'];
+const SUMMON_SLOT_LABELS: readonly [string, string, string] = ['①首通灵', '②二通灵', '③三通灵'];
+
 function summonIcon(id: SummonId): string {
   switch (id) {
     case 'dog_bite':
       return '🐕 ';
     case 'dayun_truck':
       return '🚛 ';
+    case 'goose_charge':
+      return '🦢 ';
+    case 'shark_chomp':
+      return '🦈 ';
     case 'roomba':
       return '🤖 ';
     case 'box_drop':
@@ -121,6 +135,27 @@ function summonIcon(id: SummonId): string {
   }
 }
 
+function tagClass(tag: string): string {
+  if (tag.includes('抓')) return 'grab';
+  if (tag.includes('反') || tag.includes('盾') || tag.includes('霸')) return 'parry';
+  if (tag.includes('摸') || tag.includes('远') || tag.includes('消')) return 'poke';
+  return '';
+}
+
+function initSquadWithDistinctScrolls(side: 1 | 2): SquadConfig {
+  const sq = createDefaultSquad(side);
+  if (side === 1) {
+    sq.cats[0].scrollId = 'super_armor';
+    sq.cats[1].scrollId = 'cyclone';
+    sq.cats[2].scrollId = 'thunder_strike';
+  } else {
+    sq.cats[0].scrollId = 'dispel';
+    sq.cats[1].scrollId = 'frost_snow';
+    sq.cats[2].scrollId = 'counter_paw';
+  }
+  return sq;
+}
+
 const state: AppState = {
   screen: 'lobby',
   mode: 'ai',
@@ -128,21 +163,11 @@ const state: AppState = {
   arenaChoice: 'random',
   arenaSize: 'normal',
   activeSlot: 1,
+  activeCatIdx: 0,
+  activeSummonIdx: 0,
   activeTab: 'breed',
-  p1: {
-    breedId: 'orange',
-    patchId: 'cucumber_jump',
-    summonId: 'dog_bite',
-    appearance: cloneAppearance(BREEDS[0].defaultAppearance),
-    customName: '橘座·泰山',
-  },
-  p2: {
-    breedId: 'cow',
-    patchId: 'tail_rebellion',
-    summonId: 'roomba',
-    appearance: cloneAppearance(BREEDS[1].defaultAppearance),
-    customName: '奶牛·午夜癫狂',
-  },
+  squadP1: initSquadWithDistinctScrolls(1),
+  squadP2: initSquadWithDistinctScrolls(2),
   previewAttackTimer: 0,
   previewComboStep: 0,
   shakeEnabled: true,
@@ -156,6 +181,14 @@ const state: AppState = {
   roomInput: '',
   guestNextPick: null,
 };
+
+function activeSquad(): SquadConfig {
+  return state.activeSlot === 1 ? state.squadP1 : state.squadP2;
+}
+
+function activeFighter(): FighterLoadout {
+  return activeSquad().cats[state.activeCatIdx];
+}
 
 // Fetch host LAN IP only when running locally (skip on GitHub Pages / cloud static hosts!)
 if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
@@ -174,13 +207,18 @@ function syncOnlineLobby(): void {
   if (state.mode !== 'online' || !net.peerConnected) return;
   if (net.role === 'host') {
     net.send('lobby_sync', {
-      loadout: state.p1,
+      loadout: state.squadP1.cats[0],
+      squad: state.squadP1,
       ready: true,
       arenaChoice: state.arenaChoice,
       arenaSize: state.arenaSize,
     });
   } else if (net.role === 'guest') {
-    net.send('lobby_sync', { loadout: state.p2, ready: state.selfReady });
+    net.send('lobby_sync', {
+      loadout: state.squadP2.cats[0],
+      squad: state.squadP2,
+      ready: state.selfReady,
+    });
   }
 }
 
@@ -194,7 +232,7 @@ net.handlers = {
   },
   onRoomJoined: (code) => {
     state.onlineError = '';
-    state.onlineStatus = `已加入房间 ${code}（你是 P2 蓝方）！捏完猫点准备即可`;
+    state.onlineStatus = `已加入房间 ${code}（你是 P2 蓝方）！配完 3 猫阵容点准备即可`;
     state.activeSlot = 2;
     state.selfReady = false;
     syncOnlineLobby();
@@ -202,7 +240,7 @@ net.handlers = {
   },
   onPeerJoined: () => {
     state.onlineError = '';
-    state.onlineStatus = '好友已进入房间！等好友选猫准备，或直接开战！';
+    state.onlineStatus = '好友已进入房间！等好友配好 3 猫准备，或直接开战！';
     syncOnlineLobby();
     render();
   },
@@ -222,11 +260,13 @@ net.handlers = {
   },
   onLobbySync: (payload) => {
     if (net.role === 'host') {
-      state.p2 = payload.loadout;
+      if (payload.squad) state.squadP2 = payload.squad;
+      else state.squadP2.cats[0] = payload.loadout;
       state.peerReady = payload.ready;
-      state.onlineStatus = payload.ready ? '✅ 好友已准备就绪，随时可以开战！' : '好友正在挑猫/捏脸中...';
+      state.onlineStatus = payload.ready ? '✅ 好友已准备就绪，随时可以开战！' : '好友正在配置 3 猫阵容中...';
     } else if (net.role === 'guest') {
-      state.p1 = payload.loadout;
+      if (payload.squad) state.squadP1 = payload.squad;
+      else state.squadP1.cats[0] = payload.loadout;
       if (payload.arenaChoice) state.arenaChoice = payload.arenaChoice;
       if (payload.arenaSize) state.arenaSize = payload.arenaSize;
     }
@@ -235,8 +275,10 @@ net.handlers = {
   onStartMatch: (payload) => {
     state.arenaChoice = payload.arenaChoice;
     if (payload.arenaSize) state.arenaSize = payload.arenaSize;
-    state.p1 = payload.p1;
-    state.p2 = payload.p2;
+    if (payload.squadP1) state.squadP1 = payload.squadP1;
+    else state.squadP1.cats[0] = payload.p1;
+    if (payload.squadP2) state.squadP2 = payload.squadP2;
+    else state.squadP2.cats[0] = payload.p2;
     state.guestNextPick = null;
     state.screen = 'battle';
     sound.gong();
@@ -280,10 +322,6 @@ interface NextPickDraft {
 }
 let nextPickDraft: NextPickDraft | null = null;
 
-function activeFighter(): FighterLoadout {
-  return state.activeSlot === 1 ? state.p1 : state.p2;
-}
-
 function stopPreview(): void {
   if (previewRaf) {
     cancelAnimationFrame(previewRaf);
@@ -314,13 +352,15 @@ function render(): void {
 }
 
 // ======================================================
-// LOBBY & LIVE CAT CUSTOMIZER
+// LOBBY & 3-CAT + 3-SUMMON + PER-CAT SCROLL BUILDER
 // ======================================================
 function renderLobby(): void {
+  const sq = activeSquad();
   const f = activeFighter();
   const breed = getBreed(f.breedId);
   const patch = getPatch(f.patchId);
-  const summon = getSummon(f.summonId);
+  const scroll = getScroll(f.scrollId ?? 'super_armor');
+  const activeSum = getSummon(sq.summons[state.activeSummonIdx]);
   const arenaInfoHtml =
     state.arenaChoice === 'random'
       ? `<span class="env-badge buff">🎲 随机 BUFF & DEBUFF</span><span>每次开战从 5 大场景随机抽取，每个场景都有专属增益与减益！</span>`
@@ -338,16 +378,16 @@ function renderLobby(): void {
         <div class="brand-block">
           <div class="brand-seal">吴</div>
           <div>
-            <h1 class="brand-title">吴斗赛 <span style="font-size:12px;font-weight:900;background:#fef08a;color:#92400e;border:2px solid #1d1815;border-radius:999px;padding:1px 8px;vertical-align:middle;">2.0 · 10猫7通灵</span></h1>
-            <div class="brand-sub">10猫 BO3 · 无尽车轮战 · 盲盒乱斗 · ⚡极限瞬步反击 · 🏆 生涯胜场 ${records.totalWins} | 🔥 最高连胜 ${records.bestArcadeStreak}</div>
+            <h1 class="brand-title">吴斗赛</h1>
+            <div class="brand-sub">3猫3通灵 BO3 · 每猫独立秘卷 · 技能滑普攻 & 组合技 · 12猫9通灵 · 🏆 胜场 ${records.totalWins} | 🔥 最高连胜 ${records.bestArcadeStreak}</div>
           </div>
         </div>
 
         <div class="header-controls">
           <div class="seg-group" aria-label="对战模式">
             <button class="seg-btn ${state.mode === 'ai' ? 'active' : ''}" data-mode="ai">单人打 AI</button>
-            <button class="seg-btn ${state.mode === 'arcade' ? 'active' : ''}" data-mode="arcade" title="1只猫连挑全阵容 AI，越打越强记录最高连胜！">🏆 车轮战</button>
-            <button class="seg-btn ${state.mode === 'chaos' ? 'active' : ''}" data-mode="chaos" title="每局盲盒随机猫+极速CD+1.8倍攒豆+全场景随机事件！">🎲 盲盒乱斗</button>
+            <button class="seg-btn ${state.mode === 'arcade' ? 'active' : ''}" data-mode="arcade" title="连挑全阵容 AI，越打越强记录最高连胜！">🏆 车轮战</button>
+            <button class="seg-btn ${state.mode === 'chaos' ? 'active' : ''}" data-mode="chaos" title="每局盲盒随机猫+极速CD+1.8倍攒豆！">🎲 盲盒乱斗</button>
             <button class="seg-btn ${state.mode === 'practice' ? 'active' : ''}" data-mode="practice">🥋 练习场</button>
             <button class="seg-btn ${state.mode === 'pvp' ? 'active' : ''}" data-mode="pvp">本地双人</button>
             <button class="seg-btn ${state.mode === 'online' ? 'active' : ''}" data-mode="online">🌐 联机</button>
@@ -375,19 +415,19 @@ function renderLobby(): void {
               ? net.role === 'host'
                 ? `<button id="btn-start-fight" class="start-fight-btn" ${
                     !net.peerConnected ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''
-                  }>⚔ 联机开战！(60s BO3)</button>`
+                  }>⚔ 联机开战！(3猫BO3)</button>`
                 : net.role === 'guest'
                   ? `<button id="btn-guest-ready" class="start-fight-btn" style="background:${
                       state.selfReady ? '#16a34a' : 'var(--p2)'
                     };">${state.selfReady ? '✅ 已准备（等房主开战）' : '✋ 准备就绪'}</button>`
                   : ''
               : state.mode === 'practice'
-                ? '<button id="btn-start-fight" class="start-fight-btn" style="background:var(--teal);">🥋 进入练习场 (无限练招)</button>'
+                ? '<button id="btn-start-fight" class="start-fight-btn" style="background:var(--teal);">🥋 进入练习场 (试招/滑PA)</button>'
                 : state.mode === 'arcade'
                   ? '<button id="btn-start-fight" class="start-fight-btn" style="background:#d97706;">🏆 开启猫皇车轮战!</button>'
                   : state.mode === 'chaos'
                     ? '<button id="btn-start-fight" class="start-fight-btn" style="background:#7c3aed;">🎲 盲盒开箱大乱斗!</button>'
-                    : '<button id="btn-start-fight" class="start-fight-btn">⚔ 开战！(60s BO3)</button>'
+                    : '<button id="btn-start-fight" class="start-fight-btn">⚔ 3猫接力开战！(BO3)</button>'
           }
         </div>
       </header>
@@ -415,30 +455,54 @@ function renderLobby(): void {
       </section>
 
       <section class="arena-strip" style="background:#fff7ed;">
-        <span class="strip-label" style="background:#f59e0b;color:#1d1815;">⚡ 入场自选通灵 (${
+        <span class="strip-label" style="background:#f59e0b;color:#1d1815;">⚡ 3通灵队列 (${
           state.activeSlot === 1 ? 'P1 红方' : state.mode === 'ai' ? 'AI 蓝方' : 'P2 蓝方'
         })</span>
+        ${sq.summons
+          .map((sid, idx) => {
+            const s = getSummon(sid);
+            return `<button class="summon-queue-btn ${state.activeSummonIdx === idx ? 'active' : ''}" data-sum-slot="${idx}">${SUMMON_SLOT_LABELS[idx]}: ${summonIcon(s.id)}${s.shortName}</button>`;
+          })
+          .join('')}
+        <span style="font-size:11px;font-weight:800;color:#9a3412;">点上方槽位再选下方通灵：</span>
         ${SUMMONS.map((s) => {
-          return `<button class="arena-pill ${f.summonId === s.id ? 'active' : ''}" data-pick-summon="${s.id}" title="${s.desc}">${summonIcon(s.id)}${s.name}</button>`;
+          const isCur = sq.summons[state.activeSummonIdx] === s.id;
+          return `<button class="arena-pill ${isCur ? 'active' : ''}" data-pick-summon="${s.id}" title="${s.desc}">${summonIcon(s.id)}${s.shortName}</button>`;
         }).join('')}
         <div class="arena-gimmick-hint">
-          <span class="env-badge buff" style="background:#fef3c7;color:#92400e;">当前通灵 · CD ${summon.cooldown}s</span>
-          <span>${summon.desc}</span>
+          <span class="env-badge buff" style="background:#fef3c7;color:#92400e;">${SUMMON_SLOT_LABELS[state.activeSummonIdx]} · ${activeSum.name} · CD ${activeSum.cooldown}s</span>
+          <span>${activeSum.desc}</span>
         </div>
       </section>
 
       <main class="lobby-grid">
-        <!-- LEFT: LIVE CAT PREVIEW & STATS -->
+        <!-- LEFT: 3-CAT SQUAD SLOTS + LIVE PREVIEW & STATS -->
         <section class="panel-card">
           <div class="fighter-switch">
             <button class="fighter-tab p1 ${state.activeSlot === 1 ? 'active' : ''}" data-slot="1">
-              <span>P1 红方</span>
-              <span>${state.p1.customName.slice(0, 6)}</span>
+              <span>P1 红方 3猫小队</span>
+              <span>${state.squadP1.cats[0].customName.slice(0, 4)}…</span>
             </button>
             <button class="fighter-tab p2 ${state.activeSlot === 2 ? 'active' : ''}" data-slot="2">
-              <span>${state.mode === 'ai' ? 'AI 蓝方' : 'P2 蓝方'}</span>
-              <span>${state.p2.customName.slice(0, 6)}</span>
+              <span>${state.mode === 'ai' ? 'AI 蓝方 3猫' : 'P2 蓝方 3猫'}</span>
+              <span>${state.squadP2.cats[0].customName.slice(0, 4)}…</span>
             </button>
+          </div>
+
+          <div class="squad-slots-row" aria-label="3只出战猫接力顺序">
+            ${sq.cats
+              .map((cat, idx) => {
+                const sc = getScroll(cat.scrollId ?? 'super_armor');
+                const b = getBreed(cat.breedId);
+                return `
+                  <button class="squad-slot-btn ${state.activeSlot === 2 ? 'p2' : ''} ${state.activeCatIdx === idx ? 'active' : ''}" data-cat-slot="${idx}">
+                    <span class="squad-slot-role"><span>${CAT_SLOT_LABELS[idx]}</span><span>${b.tag.slice(0, 2)}</span></span>
+                    <span class="squad-slot-name">${escapeHtml(cat.customName)}</span>
+                    <span class="squad-slot-scroll">${sc.icon} ${sc.shortName.replace('秘卷·', '')}</span>
+                  </button>
+                `;
+              })
+              .join('')}
           </div>
 
           <div class="preview-stage">
@@ -452,7 +516,7 @@ function renderLobby(): void {
           <div class="name-row">
             <input id="input-cat-name" class="name-input" type="text" maxlength="12" value="${escapeHtml(
               f.customName,
-            )}" placeholder="给你的猫起个霸气名字" />
+            )}" placeholder="给第${state.activeCatIdx + 1}只猫起名" />
             <span class="breed-badge">${breed.tag}</span>
           </div>
 
@@ -470,37 +534,37 @@ function renderLobby(): void {
 
           <div class="code-chip-box">
             <div class="code-sig">&gt; ${breed.codeSignature}</div>
-            <div class="code-desc"><strong>${breed.codeName}</strong>：${breed.codeDesc}</div>
+            <div class="code-desc"><strong>🔥 组合技·${breed.comboSkillName}</strong>：${breed.comboSkillDesc}</div>
           </div>
 
           <div class="loadout-summary">
             <span class="summary-pill">1技:${breed.skill1.shortName}</span>
             <span class="summary-pill">2技:${breed.skill2.shortName}</span>
-            <span class="summary-pill">3技:${breed.skill3.shortName}</span>
-            <span class="summary-pill">🐕 ${summon.shortName}</span>
+            <span class="summary-pill" style="background:#f5f3ff;color:#5b21b6;">${scroll.icon} ${scroll.shortName}</span>
             <span class="summary-pill">🔧 ${patch.name}</span>
           </div>
         </section>
 
-        <!-- RIGHT: 4-TAB BUILDER -->
+        <!-- RIGHT: 5-TAB BUILDER -->
         <section class="panel-card">
           <div class="builder-tabs">
-            <button class="builder-tab ${state.activeTab === 'breed' ? 'active' : ''}" data-tab="breed">1. 选猫种</button>
+            <button class="builder-tab ${state.activeTab === 'breed' ? 'active' : ''}" data-tab="breed">1. 选猫种(12)</button>
             <button class="builder-tab ${state.activeTab === 'look' ? 'active' : ''}" data-tab="look">2. 捏外形</button>
-            <button class="builder-tab ${state.activeTab === 'patch' ? 'active' : ''}" data-tab="patch">3. 奇葩代码</button>
-            <button class="builder-tab ${state.activeTab === 'summon' ? 'active' : ''}" data-tab="summon">4. 通灵兽</button>
+            <button class="builder-tab ${state.activeTab === 'scroll' ? 'active' : ''}" data-tab="scroll">3. 秘卷(独)</button>
+            <button class="builder-tab ${state.activeTab === 'patch' ? 'active' : ''}" data-tab="patch">4. 奇葩代码</button>
+            <button class="builder-tab ${state.activeTab === 'summon' ? 'active' : ''}" data-tab="summon">5. 3通灵(9)</button>
           </div>
 
           <div id="builder-content">
-            ${renderBuilderTabContent(f)}
+            ${renderBuilderTabContent(f, sq)}
           </div>
 
           <div class="controls-guide">
-            <span><strong>P1 操作：</strong><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走位 · <kbd>Q</kbd>/<kbd>Shift</kbd> 瞬步闪避 · <kbd>J</kbd> 普攻 · <kbd>K</kbd> 技1 · <kbd>L</kbd> 技2 · <kbd>;</kbd>/<kbd>N</kbd> 技3（命中蹭+1豆！） · <kbd>U</kbd> 替身(15s/扣1豆) · <kbd>I</kbd> 通灵 · <kbd>H</kbd> 口香糖 · <kbd>O</kbd> 4豆奥义</span>
+            <span><strong>P1 操作：</strong><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走位 · <kbd>J</kbd> 稳连5A · <kbd>K</kbd> 技1 · <kbd>L</kbd> 技2（<strong>按技后速按J=滑普攻变招!</strong>）· <kbd>;</kbd>/<kbd>N</kbd> 或 <kbd>K+L</kbd> <strong>🔥组合技</strong> · <kbd>E</kbd> 📜秘卷 · <kbd>U</kbd> 替身(-1豆) · <kbd>I</kbd> 3通灵轮换 · <kbd>H</kbd> 口香糖 · <kbd>Q</kbd> 瞬步 · <kbd>O</kbd> 4豆奥义(终结不接技)</span>
             ${
               state.mode === 'pvp'
-                ? '<span><strong>P2 操作：</strong><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 走位 · <kbd>0</kbd> 瞬步 · 小键盘/数字 <kbd>1</kbd>普攻 <kbd>2</kbd>技1 <kbd>3</kbd>技2 <kbd>4</kbd>技3 <kbd>5</kbd>替身 <kbd>6</kbd>通灵 <kbd>7</kbd>口香糖 <kbd>8</kbd>奥义</span>'
-                : '<span><strong>决斗核心：</strong>攻击/大运命中前 0.24s 按 <kbd>Q</kbd>/<kbd>Shift</kbd> 触发<strong>⚡极限瞬步子弹时间 (+0.5豆+刷闪避)</strong>！盯紧双方替身 CD 一套带走！</span>'
+                ? '<span><strong>P2 操作：</strong><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 走位 · <kbd>1</kbd>普攻 <kbd>2</kbd>技1 <kbd>3</kbd>技2 <kbd>4</kbd>秘卷 <kbd>5</kbd>替身 <kbd>6</kbd>通灵 <kbd>7</kbd>口香糖 <kbd>8</kbd>奥义 <kbd>9</kbd>组合技 <kbd>0</kbd>瞬步</span>'
+                : '<span><strong>手机火影手感：</strong>按住<strong>技能1 / 技能2 朝普攻键滑动</strong>即可触发专属<strong>滑普攻变招</strong>！两技能全亮时点<strong>🔥组合技</strong>或互滑秒发合击！</span>'
             }
           </div>
         </section>
@@ -521,28 +585,38 @@ function statBar(label: string, val: number, color: string): string {
   `;
 }
 
-function renderBuilderTabContent(f: FighterLoadout): string {
+function renderBuilderTabContent(f: FighterLoadout, sq: SquadConfig): string {
   if (state.activeTab === 'breed') {
     return `
+      <div style="font-size:12px;font-weight:900;color:#9a3412;margin-bottom:8px;">
+        正在配置：<strong>${state.activeSlot === 1 ? 'P1 红方' : '蓝方'} · ${CAT_SLOT_LABELS[state.activeCatIdx]}</strong>（点击左侧 ①②③ 槽位可切换配置 3 只不同出战猫！）
+      </div>
       <div class="breed-grid">
-        ${BREEDS.map(
-          (b) => `
-          <button class="choice-card ${f.breedId === b.id ? 'selected' : ''}" data-pick-breed="${b.id}">
-            <div class="choice-top">
-              <span class="choice-name">${b.name}</span>
-              <span class="choice-tag">${b.tag}</span>
-            </div>
-            <div class="choice-mini-stats">
-              <span>攻 ${b.stats.atk}</span>
-              <span>敏 ${b.stats.agi}</span>
-              <span>防 ${b.stats.def}</span>
-              <span>耐 ${b.stats.sta}</span>
-            </div>
-            <div class="choice-desc"><strong>⭐ 被动·${b.passiveName}</strong>：${b.passiveDesc}</div>
-            <div class="choice-code">${b.codeSignature}</div>
-          </button>
-        `,
-        ).join('')}
+        ${BREEDS.map((b) => {
+          const otherIdx = sq.cats.findIndex((c, i) => i !== state.activeCatIdx && c.breedId === b.id);
+          const allTags = Array.from(new Set([...(b.skill1.tags ?? []), ...(b.skill2.tags ?? [])])).slice(0, 4);
+          return `
+            <button class="choice-card ${f.breedId === b.id ? 'selected' : ''}" data-pick-breed="${b.id}">
+              <div class="choice-top">
+                <span class="choice-name">${b.name} ${otherIdx >= 0 ? `<span style="font-size:10px;color:#0284c7;">(已在${CAT_SLOT_LABELS[otherIdx]})</span>` : ''}</span>
+                <span class="choice-tag">${b.tag}</span>
+              </div>
+              <div class="choice-mini-stats">
+                <span>攻 ${b.stats.atk}</span>
+                <span>敏 ${b.stats.agi}</span>
+                <span>防 ${b.stats.def}</span>
+                <span>耐 ${b.stats.sta}</span>
+              </div>
+              <div style="margin-bottom:4px;">
+                ${allTags.map((t) => `<span class="skill-tag-pill ${tagClass(t)}">${t}</span>`).join('')}
+                <span class="skill-tag-pill combo">组合技</span>
+              </div>
+              <div class="choice-desc"><strong>1技·${b.skill1.shortName}</strong>（滑A:${b.skill1.slideName ?? '变招'}）</div>
+              <div class="choice-desc"><strong>2技·${b.skill2.shortName}</strong>（滑A:${b.skill2.slideName ?? '变招'}）</div>
+              <div class="choice-desc" style="color:#991b1b;"><strong>🔥组合·${b.comboSkillName}</strong></div>
+            </button>
+          `;
+        }).join('')}
       </div>
     `;
   }
@@ -635,6 +709,28 @@ function renderBuilderTabContent(f: FighterLoadout): string {
     `;
   }
 
+  if (state.activeTab === 'scroll') {
+    const curScroll = f.scrollId ?? 'super_armor';
+    return `
+      <div style="font-size:12px;font-weight:900;color:#5b21b6;margin-bottom:8px;">
+        📜 正在为 <strong>${CAT_SLOT_LABELS[state.activeCatIdx]} · ${escapeHtml(f.customName)}</strong> 选择专属独立秘卷（3只猫可各自带不同秘卷！）：
+      </div>
+      <div class="breed-grid">
+        ${SCROLLS.map(
+          (sc) => `
+          <button class="choice-card ${curScroll === sc.id ? 'selected' : ''}" data-pick-scroll="${sc.id}">
+            <div class="choice-top">
+              <span class="choice-name">${sc.icon} ${sc.name}</span>
+              <span class="choice-tag">CD ${sc.cooldown}s</span>
+            </div>
+            <div class="choice-desc">${sc.desc}</div>
+          </button>
+        `,
+        ).join('')}
+      </div>
+    `;
+  }
+
   if (state.activeTab === 'patch') {
     return `
       <div class="breed-grid">
@@ -654,12 +750,21 @@ function renderBuilderTabContent(f: FighterLoadout): string {
     `;
   }
 
-  // Summon tab
+  // Summon tab (3-summon cycling queue)
   return `
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;">
+      <span style="font-size:12px;font-weight:900;color:#92400e;">选择要替换的通灵槽位（战局内按 ①→②→③ 顺次召唤）：</span>
+      ${sq.summons
+        .map((sid, idx) => {
+          const s = getSummon(sid);
+          return `<button class="summon-queue-btn ${state.activeSummonIdx === idx ? 'active' : ''}" data-sum-slot="${idx}">${SUMMON_SLOT_LABELS[idx]} · ${summonIcon(s.id)}${s.shortName}</button>`;
+        })
+        .join('')}
+    </div>
     <div class="breed-grid">
       ${SUMMONS.map(
         (s) => `
-        <button class="choice-card ${f.summonId === s.id ? 'selected' : ''}" data-pick-summon="${s.id}">
+        <button class="choice-card ${sq.summons[state.activeSummonIdx] === s.id ? 'selected' : ''}" data-pick-summon="${s.id}">
           <div class="choice-top">
             <span class="choice-name">${summonIcon(s.id)}${s.name}</span>
             <span class="choice-tag">CD ${s.cooldown}s</span>
@@ -860,9 +965,25 @@ function bindLobbyEvents(): void {
 
   appEl.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((btn) => {
     btn.onclick = () => {
-      if (state.mode === 'online' && net.role !== 'none') return; // Locked to your own P1/P2 slot online
+      if (state.mode === 'online' && net.role !== 'none') return;
       sound.uiClick(480);
       state.activeSlot = Number(btn.dataset.slot) as 1 | 2;
+      render();
+    };
+  });
+
+  appEl.querySelectorAll<HTMLButtonElement>('[data-cat-slot]').forEach((btn) => {
+    btn.onclick = () => {
+      sound.uiClick(520);
+      state.activeCatIdx = Number(btn.dataset.catSlot) as 0 | 1 | 2;
+      render();
+    };
+  });
+
+  appEl.querySelectorAll<HTMLButtonElement>('[data-sum-slot]').forEach((btn) => {
+    btn.onclick = () => {
+      sound.uiClick(540);
+      state.activeSummonIdx = Number(btn.dataset.sumSlot) as 0 | 1 | 2;
       render();
     };
   });
@@ -910,6 +1031,16 @@ function bindLobbyEvents(): void {
     };
   });
 
+  appEl.querySelectorAll<HTMLButtonElement>('[data-pick-scroll]').forEach((btn) => {
+    btn.onclick = () => {
+      sound.scrollActivate();
+      const scId = btn.dataset.pickScroll as ScrollId;
+      activeFighter().scrollId = scId;
+      syncOnlineLobby();
+      render();
+    };
+  });
+
   appEl.querySelectorAll<HTMLButtonElement>('[data-pick-patch]').forEach((btn) => {
     btn.onclick = () => {
       sound.glitch();
@@ -921,13 +1052,17 @@ function bindLobbyEvents(): void {
 
   appEl.querySelectorAll<HTMLButtonElement>('[data-pick-summon]').forEach((btn) => {
     btn.onclick = () => {
-      const id = btn.dataset.pickSummon as FighterLoadout['summonId'];
+      const id = btn.dataset.pickSummon as SummonId;
       if (id === 'dog_bite') sound.dogBark();
       else if (id === 'dayun_truck') sound.truckHorn();
+      else if (id === 'goose_charge') sound.gooseHonk();
+      else if (id === 'shark_chomp') sound.sharkSplash();
       else if (id === 'cucumber_rain') sound.cucumberBoing();
       else if (id === 'catnip_cloud') sound.catnipFizz();
       else sound.uiClick(640);
-      activeFighter().summonId = id;
+      const sq = activeSquad();
+      sq.summons[state.activeSummonIdx] = id;
+      sq.cats[state.activeSummonIdx].summonId = id;
       syncOnlineLobby();
       render();
     };
@@ -963,8 +1098,10 @@ function bindLobbyEvents(): void {
       net.send('start_match', {
         arenaChoice: resolvedArena,
         arenaSize: state.arenaSize,
-        p1: state.p1,
-        p2: state.p2,
+        p1: state.squadP1.cats[0],
+        p2: state.squadP2.cats[0],
+        squadP1: state.squadP1,
+        squadP2: state.squadP2,
       });
     }
     sound.gong();
@@ -1014,7 +1151,7 @@ function renderOnlineRoomBar(): string {
         <button id="btn-create-room" class="mini-btn" style="background:var(--p1);color:#fff;padding:6px 14px;font-size:13px;">🏠 创建房间 (当房主 P1)</button>
         <input id="input-room-code" class="room-input" type="text" maxlength="4" value="${escapeHtml(state.roomInput)}" placeholder="4位房号" />
         <button id="btn-join-room" class="mini-btn" style="background:var(--p2);color:#fff;padding:6px 14px;font-size:13px;">🚀 加入好友房间 (P2)</button>
-        ${state.onlineError ? `<span style="color:#dc2626;font-weight:900;font-size:13px;">⚠ ${escapeHtml(state.onlineError)}</span>` : '<span style="font-size:12px;font-weight:700;color:#334155;">📱 同 Wi-Fi 直接打开链接联机；异地/4G/5G 跨网运行公网隧道或云部署链接即可微信直连！</span>'}
+        ${state.onlineError ? `<span style="color:#dc2626;font-weight:900;font-size:13px;">⚠ ${escapeHtml(state.onlineError)}</span>` : '<span style="font-size:12px;font-weight:700;color:#334155;">📱 支持 3猫3通灵小队跨网联机！打开云部署链接或局域网链接直接微信对战！</span>'}
       </section>
     `;
   }
@@ -1059,13 +1196,11 @@ function startPreviewLoop(): void {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Subtle manga dojo floor ellipse
     ctx.fillStyle = 'rgba(29, 24, 21, 0.13)';
     ctx.beginPath();
     ctx.ellipse(canvas.width / 2, 160, 74, 18, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Accent ring
     ctx.strokeStyle = state.activeSlot === 1 ? '#E84A27' : '#2255D4';
     ctx.lineWidth = 3;
     ctx.setLineDash([8, 6]);
@@ -1101,7 +1236,6 @@ function syncLandscapeLayout(): void {
   appEl.classList.toggle('landscape-root', active);
 
   if (active) {
-    // Explicit px dimensions centered at 50%/50% so WeChat/WKWebView never clips the scroll layer!
     appEl.style.width = `${vh}px`;
     appEl.style.height = `${vw}px`;
   } else {
@@ -1120,13 +1254,14 @@ window.addEventListener('orientationchange', () => setTimeout(syncLandscapeLayou
 window.visualViewport?.addEventListener('resize', syncLandscapeLayout);
 
 // ======================================================
-// BATTLE SCREEN & NARUTO-STYLE HUD
+// BATTLE SCREEN & NARUTO-STYLE HUD + SLIDE-PA TOUCH
 // ======================================================
 function renderBattle(): void {
   const isOnlineGuest = state.mode === 'online' && net.role === 'guest';
+  const p1Lead = state.squadP1.cats[0];
   appEl.innerHTML = `
     <div id="battle-shell" class="battle-shell ${state.touchMode ? 'touch-on' : ''}">
-      <div class="portrait-tip">📱 手机建议横屏游玩（火影手游同款左摇杆 + 右扇形技能键位）</div>
+      <div class="portrait-tip">📱 手机建议横屏游玩（火影手游同款左摇杆 + 右扇形键位 · 支持技能滑普攻变招！）</div>
       <div class="battle-hud">
         <div class="hud-fighter p1">
           <canvas id="p1-portrait" class="hud-portrait" width="60" height="60"></canvas>
@@ -1138,6 +1273,7 @@ function renderBattle(): void {
                 <span id="p1-status" class="hud-status-tag" style="display:none"></span>
               </div>
               <div class="win-stars">
+                <div id="p1-squad-pips" class="hud-squad-pips"></div>
                 <span id="p1-star-1" class="win-star"></span>
                 <span id="p1-star-2" class="win-star"></span>
               </div>
@@ -1177,6 +1313,7 @@ function renderBattle(): void {
               <div class="win-stars">
                 <span id="p2-star-1" class="win-star"></span>
                 <span id="p2-star-2" class="win-star"></span>
+                <div id="p2-squad-pips" class="hud-squad-pips"></div>
               </div>
             </div>
             <div class="hp-bar-outer">
@@ -1205,12 +1342,17 @@ function renderBattle(): void {
           <div class="practice-controls">
             <select id="sel-prac-breed" class="mini-btn" title="场内实时切换猫咪">
               ${BREEDS.map(
-                (b) => `<option value="${b.id}" ${state.p1.breedId === b.id ? 'selected' : ''}>🐾 换猫: ${b.name}</option>`,
+                (b) => `<option value="${b.id}" ${p1Lead.breedId === b.id ? 'selected' : ''}>🐾 换猫: ${b.name}</option>`,
+              ).join('')}
+            </select>
+            <select id="sel-prac-scroll" class="mini-btn" title="场内实时切换秘卷">
+              ${SCROLLS.map(
+                (sc) => `<option value="${sc.id}" ${(p1Lead.scrollId ?? 'super_armor') === sc.id ? 'selected' : ''}>${sc.icon} 秘卷: ${sc.shortName.replace('秘卷·', '')}</option>`,
               ).join('')}
             </select>
             <select id="sel-prac-summon" class="mini-btn" title="场内实时切换通灵兽">
               ${SUMMONS.map(
-                (s) => `<option value="${s.id}" ${state.p1.summonId === s.id ? 'selected' : ''}>⚡ 通灵: ${s.shortName}</option>`,
+                (s) => `<option value="${s.id}" ${state.squadP1.summons[0] === s.id ? 'selected' : ''}>⚡ 通灵: ${s.shortName}</option>`,
               ).join('')}
             </select>
             <select id="sel-prac-dummy" class="mini-btn" title="切换木桩行为">
@@ -1236,15 +1378,16 @@ function renderBattle(): void {
         <div id="center-banner" class="center-banner" style="display:none">
           <div id="banner-main" class="banner-main"></div>
           <div id="banner-sub" class="banner-sub"></div>
-          <div id="match-report-box" class="match-report-box" style="display:none"></div>
+          <!-- Action buttons placed FIRST above report so they are ALWAYS visible & clickable without scrolling! -->
           <div id="match-over-actions" class="match-over-actions" style="display:none">
-            <button id="btn-rematch" class="start-fight-btn">🔄 再打一局 (BO3)</button>
-            <button id="btn-back-lobby" class="mini-btn" style="padding:10px 18px;font-size:15px;">🐾 回去换猫/捏脸</button>
+            <button id="btn-rematch" class="start-fight-btn">🔄 再来一把 (BO3)</button>
+            <button id="btn-back-lobby" class="mini-btn" style="padding:10px 18px;font-size:15px;">🐾 回主页换猫</button>
           </div>
+          <div id="match-report-box" class="match-report-box" style="display:none"></div>
         </div>
         <div id="pick-next-overlay" class="pick-next-overlay" style="display:none"></div>
 
-        <!-- Naruto Mobile Style Touch Overlay (Left 360° Joystick + Right Fan-Arc Buttons) -->
+        <!-- Naruto Mobile Style Touch Overlay (Left 360° Joystick + Right Fan-Arc with Slide-PA!) -->
         <div id="touch-overlay" class="touch-overlay">
           <div id="joy-zone" class="touch-zone-left">
             <div class="joy-base">
@@ -1258,17 +1401,21 @@ function renderBattle(): void {
               <span>🐾</span>
               <span>普攻</span>
             </button>
-            <button id="nb-sk1" class="naruto-btn nb-sk1" data-touch-act="skill1">
+            <button id="nb-sk1" class="naruto-btn nb-sk1" data-slide-skill="skill1">
               <span id="nbl-sk1" class="nb-title">技1</span>
-              <span id="nbcd-sk1" class="nb-cd">+1豆</span>
+              <span id="nbcd-sk1" class="nb-cd">滑A变招</span>
             </button>
-            <button id="nb-sk2" class="naruto-btn nb-sk2" data-touch-act="skill2">
+            <button id="nb-sk2" class="naruto-btn nb-sk2" data-slide-skill="skill2">
               <span id="nbl-sk2" class="nb-title">技2</span>
-              <span id="nbcd-sk2" class="nb-cd">+1豆</span>
+              <span id="nbcd-sk2" class="nb-cd">滑A变招</span>
             </button>
-            <button id="nb-sk3" class="naruto-btn nb-sk3" data-touch-act="skill3">
-              <span id="nbl-sk3" class="nb-title">技3</span>
-              <span id="nbcd-sk3" class="nb-cd">+1豆</span>
+            <button id="nb-combo" class="naruto-btn nb-combo" data-touch-act="combo_skill">
+              <span id="nbl-combo" class="nb-title">组合技</span>
+              <span id="nbcd-combo" class="nb-cd">1+2技</span>
+            </button>
+            <button id="nb-scroll" class="naruto-btn nb-scroll" data-touch-act="scroll">
+              <span id="nbl-scroll" class="nb-title">秘卷</span>
+              <span id="nbcd-scroll" class="nb-cd">就绪</span>
             </button>
             <button id="nb-sub" class="naruto-btn nb-btn-sub" data-touch-act="sub">
               <span class="nb-title">替身</span>
@@ -1279,15 +1426,15 @@ function renderBattle(): void {
               <span id="nbcd-sum" class="nb-cd">就绪</span>
             </button>
             <button id="nb-gum" class="naruto-btn nb-gum" data-touch-act="gum">
-              <span class="nb-title">🫧回血</span>
-              <span id="nbcd-gum" class="nb-cd">口香糖</span>
+              <span class="nb-title">口香糖</span>
+              <span id="nbcd-gum" class="nb-cd">回血</span>
             </button>
             <button id="nb-dash" class="naruto-btn nb-dash" data-touch-act="dash">
-              <span class="nb-title">⚡瞬步</span>
+              <span class="nb-title">瞬步</span>
               <span id="nbcd-dash" class="nb-cd">闪避</span>
             </button>
             <button id="nb-ult" class="naruto-btn nb-ult" data-touch-act="ult">
-              <span id="nbl-ult" class="nb-title">🔥奥义</span>
+              <span id="nbl-ult" class="nb-title">奥义</span>
               <span id="nbcd-ult" class="nb-cd">0/4豆</span>
             </button>
           </div>
@@ -1298,23 +1445,28 @@ function renderBattle(): void {
         <div class="skill-bar">
           <button class="skill-btn" data-act="attack">
             <span class="skill-key">J</span>
-            <div class="skill-name">五连体术</div>
+            <div class="skill-name">稳连5A</div>
             <div class="skill-cd-label">1A~5A</div>
           </button>
           <button id="btn-sk1" class="skill-btn" data-act="skill1">
             <span class="skill-key">K</span>
             <div id="lbl-sk1" class="skill-name">技能1</div>
-            <div id="cd-sk1" class="skill-cd-label">就绪</div>
+            <div id="cd-sk1" class="skill-cd-label">滑J变招</div>
           </button>
           <button id="btn-sk2" class="skill-btn" data-act="skill2">
             <span class="skill-key">L</span>
             <div id="lbl-sk2" class="skill-name">技能2</div>
-            <div id="cd-sk2" class="skill-cd-label">就绪</div>
+            <div id="cd-sk2" class="skill-cd-label">滑J变招</div>
           </button>
-          <button id="btn-sk3" class="skill-btn" data-act="skill3">
+          <button id="btn-combo" class="skill-btn" data-act="combo_skill" title="技1与技2均就绪时按 ; / N 或 K+L 触发合体组合技！">
             <span class="skill-key">; / N</span>
-            <div id="lbl-sk3" class="skill-name">技能3</div>
-            <div id="cd-sk3" class="skill-cd-label">就绪</div>
+            <div id="lbl-combo" class="skill-name">🔥组合技</div>
+            <div id="cd-combo" class="skill-cd-label">1+2技</div>
+          </button>
+          <button id="btn-scroll" class="skill-btn scroll-btn" data-act="scroll">
+            <span class="skill-key">E</span>
+            <div id="lbl-scroll" class="skill-name">📜秘卷</div>
+            <div id="cd-scroll" class="skill-cd-label">就绪</div>
           </button>
           <button id="btn-sub" class="skill-btn" data-act="sub">
             <span class="skill-key">U</span>
@@ -1323,16 +1475,16 @@ function renderBattle(): void {
           </button>
           <button id="btn-sum" class="skill-btn" data-act="summon">
             <span class="skill-key">I</span>
-            <div id="lbl-sum" class="skill-name">通灵兽</div>
+            <div id="lbl-sum" class="skill-name">通灵①</div>
             <div id="cd-sum" class="skill-cd-label">就绪</div>
           </button>
           <button id="btn-gum" class="skill-btn gum-btn" data-act="gum">
             <span class="skill-key">H</span>
-            <div class="skill-name">🫧 嚼口香糖</div>
+            <div class="skill-name">🫧 口香糖</div>
             <div id="cd-gum" class="skill-cd-label">回血</div>
           </button>
           <button id="btn-dash" class="skill-btn" data-act="dash">
-            <span class="skill-key">Q/Shift</span>
+            <span class="skill-key">Q</span>
             <div class="skill-name">⚡ 瞬步</div>
             <div id="cd-dash" class="skill-cd-label">躲大运</div>
           </button>
@@ -1368,6 +1520,9 @@ function renderBattle(): void {
     </div>
   `;
 
+  // Enable smooth scroll inside the end-screen banner even on WeChat rotated portrait phones!
+  attachRotatedVerticalScroll(document.getElementById('center-banner'));
+
   const canvas = document.getElementById('duel-canvas') as HTMLCanvasElement;
   const config: MatchConfig = {
     mode: state.mode,
@@ -1375,8 +1530,10 @@ function renderBattle(): void {
     arenaChoice: state.arenaChoice,
     arenaSize: state.arenaSize,
     netRole: state.mode === 'online' ? net.role : 'none',
-    p1: state.p1,
-    p2: state.p2,
+    p1: state.squadP1.cats[0],
+    p2: state.squadP2.cats[0],
+    squadP1: state.squadP1,
+    squadP2: state.squadP2,
   };
 
   nextPickDraft = null;
@@ -1389,19 +1546,18 @@ function renderBattle(): void {
   }
   duelEngine.start();
 
-  // Bind Naruto Mobile Virtual 360° Joystick + Zero-Delay Multi-Touch Fan-Arc Buttons!
+  // Bind Naruto Mobile Virtual 360° Joystick + Zero-Delay Multi-Touch + Slide-PA Gesture!
   bindNarutoTouchControls();
 
   document.getElementById('btn-toggle-landscape')?.addEventListener('click', () => {
     state.forceLandscape = !state.forceLandscape;
     if (state.forceLandscape) {
-      // Also try native fullscreen + landscape lock on supported Android browsers!
       try {
         void document.documentElement.requestFullscreen?.().catch(() => {});
         const orient = screen.orientation as unknown as { lock?: (m: string) => Promise<void> };
         void orient?.lock?.('landscape').catch(() => {});
       } catch {
-        // iOS / WeChat relies cleanly on CSS 90° force-landscape!
+        // CSS force-landscape handles WeChat / iOS cleanly
       }
     }
     syncLandscapeLayout();
@@ -1413,10 +1569,19 @@ function renderBattle(): void {
     (e.currentTarget as HTMLButtonElement).textContent = state.touchMode ? '📱 隐藏触控' : '📱 火影触控';
   });
 
-  // Clickable action dock
   appEl.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((btn) => {
     btn.onclick = () => {
-      const act = btn.dataset.act as 'attack' | 'skill1' | 'skill2' | 'skill3' | 'summon' | 'sub' | 'ult' | 'gum' | 'dash';
+      const act = btn.dataset.act as
+        | 'attack'
+        | 'skill1'
+        | 'skill2'
+        | 'combo_skill'
+        | 'scroll'
+        | 'summon'
+        | 'sub'
+        | 'ult'
+        | 'gum'
+        | 'dash';
       duelEngine?.triggerMobileOrClickAction(act);
     };
   });
@@ -1440,17 +1605,25 @@ function renderBattle(): void {
     pracBreedSel.onchange = () => {
       const bid = pracBreedSel.value as BreedId;
       const b = getBreed(bid);
-      state.p1.breedId = b.id;
-      state.p1.appearance = cloneAppearance(b.defaultAppearance);
-      state.p1.customName = b.title;
+      state.squadP1.cats[0].breedId = b.id;
+      state.squadP1.cats[0].appearance = cloneAppearance(b.defaultAppearance);
+      state.squadP1.cats[0].customName = b.title;
       duelEngine?.practiceSwitchP1Breed(bid);
+    };
+  }
+  const pracScrollSel = document.getElementById('sel-prac-scroll') as HTMLSelectElement | null;
+  if (pracScrollSel) {
+    pracScrollSel.onchange = () => {
+      const scId = pracScrollSel.value as ScrollId;
+      state.squadP1.cats[0].scrollId = scId;
+      duelEngine?.practiceSwitchP1Scroll(scId);
     };
   }
   const pracSummonSel = document.getElementById('sel-prac-summon') as HTMLSelectElement | null;
   if (pracSummonSel) {
     pracSummonSel.onchange = () => {
       const sid = pracSummonSel.value as SummonId;
-      state.p1.summonId = sid;
+      state.squadP1.summons[0] = sid;
       duelEngine?.practiceSwitchP1Summon(sid);
     };
   }
@@ -1510,6 +1683,12 @@ function renderBattle(): void {
   document.getElementById('btn-back-lobby')?.addEventListener('click', goLobby);
 }
 
+function pointInsideEl(el: HTMLElement | null, clientX: number, clientY: number, pad = 12): boolean {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return clientX >= r.left - pad && clientX <= r.right + pad && clientY >= r.top - pad && clientY <= r.bottom + pad;
+}
+
 function bindNarutoTouchControls(): void {
   const joyZone = document.getElementById('joy-zone');
   const joyKnob = document.getElementById('joy-knob');
@@ -1522,7 +1701,6 @@ function bindNarutoTouchControls(): void {
       const cy = rect.top + rect.height / 2;
       const rawDx = clientX - cx;
       const rawDy = clientY - cy;
-      // Under CSS rotate(90deg) on #app.landscape-root, screen +Y is local +X (right) and screen -X is local +Y (down)!
       const isRotated = appEl.classList.contains('landscape-root');
       let dx = isRotated ? rawDy : rawDx;
       let dy = isRotated ? -rawDx : rawDy;
@@ -1577,12 +1755,72 @@ function bindNarutoTouchControls(): void {
     atkBtn.addEventListener('pointercancel', endAtk);
   }
 
-  // Instant zero-delay circular skill/sub/summon/gum/dash/ult buttons!
+  // TRUE NARUTO MOBILE SKILL-SLIDE-TO-ATTACK & SKILL1<->SKILL2 FUSION GESTURE!
+  const sk1Btn = document.getElementById('nb-sk1');
+  const sk2Btn = document.getElementById('nb-sk2');
+  appEl.querySelectorAll<HTMLButtonElement>('[data-slide-skill]').forEach((btn) => {
+    const skillKey = btn.dataset.slideSkill as 'skill1' | 'skill2';
+    const otherSkillBtn = skillKey === 'skill1' ? sk2Btn : sk1Btn;
+    let activePid: number | null = null;
+    let fired = false;
+
+    const cleanup = () => {
+      activePid = null;
+      btn.classList.remove('pressed', 'sliding-armed');
+      atkBtn?.classList.remove('slide-target');
+    };
+
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (activePid !== null) return;
+      activePid = e.pointerId;
+      fired = false;
+      btn.classList.add('pressed', 'sliding-armed');
+      atkBtn?.classList.add('slide-target');
+      btn.setPointerCapture(e.pointerId);
+    });
+
+    btn.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== activePid || fired) return;
+      e.preventDefault();
+      if (pointInsideEl(atkBtn, e.clientX, e.clientY, 14)) {
+        fired = true;
+        duelEngine?.triggerMobileOrClickAction(skillKey === 'skill1' ? 'skill1_slide' : 'skill2_slide');
+        cleanup();
+      } else if (pointInsideEl(otherSkillBtn, e.clientX, e.clientY, 8)) {
+        fired = true;
+        duelEngine?.triggerMobileOrClickAction('combo_skill');
+        cleanup();
+      }
+    });
+
+    btn.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== activePid) return;
+      if (!fired) {
+        fired = true;
+        duelEngine?.triggerMobileOrClickAction(skillKey);
+      }
+      cleanup();
+    });
+
+    btn.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === activePid) cleanup();
+    });
+  });
+
+  // Instant zero-delay circular combo/scroll/sub/summon/gum/dash/ult buttons!
   appEl.querySelectorAll<HTMLButtonElement>('[data-touch-act]').forEach((btn) => {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       btn.classList.add('pressed');
-      const act = btn.dataset.touchAct as 'skill1' | 'skill2' | 'skill3' | 'summon' | 'sub' | 'ult' | 'gum' | 'dash';
+      const act = btn.dataset.touchAct as
+        | 'combo_skill'
+        | 'scroll'
+        | 'summon'
+        | 'sub'
+        | 'ult'
+        | 'gum'
+        | 'dash';
       duelEngine?.triggerMobileOrClickAction(act);
     });
     const clearPress = () => btn.classList.remove('pressed');
@@ -1601,7 +1839,9 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     if (el) el.style.width = `${Math.max(0, Math.min(100, pct))}%`;
   };
 
-  // Timer & Round (shows ∞ in Training Dojo!)
+  // Toggle match-ended class so touch overlay fades & yields all touches cleanly to end screen!
+  document.getElementById('battle-shell')?.classList.toggle('match-ended', snap.phase === 'match_over');
+
   const isPractice = Boolean(snap.practice);
   const timerEl = document.getElementById('hud-timer');
   if (timerEl) {
@@ -1616,11 +1856,10 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
         ? `🏆 车轮第 ${snap.arcade.streak + 1} 战 · ${snap.arcade.aiLabel}`
         : snap.chaos
           ? `🎲 盲盒第 ${snap.round} 局 · BO3`
-          : `第 ${snap.round} 回合 · BO3`,
+          : `第 ${snap.round} 回合 · 3猫接力`,
   );
   set('hud-arena', snap.arena.name);
 
-  // Persist Arcade Streak & Lifetime Win Records cleanly!
   if (snap.arcade && snap.arcade.streak > records.bestArcadeStreak) {
     records.bestArcadeStreak = snap.arcade.streak;
     saveRecords(records);
@@ -1640,14 +1879,18 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     const statEl = document.getElementById('prac-combo-stat');
     if (statEl) {
       const dmg = snap.practice.comboDamage > 0 ? snap.practice.comboDamage : snap.practice.lastComboDamage;
-      const hits = snap.practice.comboDamage > 0 ? Math.max(snap.p1.comboCount, snap.practice.lastComboHits) : snap.practice.lastComboHits;
+      const hits =
+        snap.practice.comboDamage > 0
+          ? Math.max(snap.p1.comboCount, snap.practice.lastComboHits)
+          : snap.practice.lastComboHits;
       statEl.textContent = `连招: ${hits}连 · 总伤 ${dmg}`;
     }
     const moveEl = document.getElementById('prac-movelist');
-    if (moveEl && moveEl.dataset.breedId !== snap.p1.breed.id) {
-      moveEl.dataset.breedId = snap.p1.breed.id;
+    const moveSig = `${snap.p1.breed.id}_${snap.p1.scroll.id}`;
+    if (moveEl && moveEl.dataset.breedId !== moveSig) {
+      moveEl.dataset.breedId = moveSig;
       const moves = PA_MOVE_NAMES[snap.p1.breed.id] ?? ['1A', '2A', '3A', '4A', '5A'];
-      moveEl.innerHTML = `<strong>5A专属体术：</strong>${moves.join(' → ')} &nbsp;|&nbsp; <strong>⭐被动·${snap.p1.breed.passiveName}：</strong>${snap.p1.breed.passiveDesc}`;
+      moveEl.innerHTML = `<strong>5A稳连：</strong>${moves.join('→')} | <strong>滑普攻(K→J / L→J)：</strong>${snap.p1.breed.skill1.slideName ?? ''} / ${snap.p1.breed.skill2.slideName ?? ''} | <strong>🔥组合技(;/N)：</strong>${snap.p1.breed.comboSkillName}`;
     }
   }
 
@@ -1667,19 +1910,18 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     `;
   }
 
-  // Sync P1 & P2 HUD bars
+  // Sync P1 & P2 HUD bars + 3-Cat Squad Relay Pips!
   ([
     ['p1', snap.p1],
     ['p2', snap.p2],
   ] as const).forEach(([prefix, f]) => {
     set(`${prefix}-name`, f.name);
-    set(`${prefix}-breed`, f.breedName);
+    set(`${prefix}-breed`, `${f.breedName} · ${f.scroll.icon}${f.scroll.shortName.replace('秘卷·', '')}`);
     set(`${prefix}-hp-num`, `${f.hp} / ${f.maxHp}`);
     setW(`${prefix}-hp-fill`, (f.hp / f.maxHp) * 100);
     setW(`${prefix}-hp-trail`, (f.trailHp / f.maxHp) * 100);
     setW(`${prefix}-sta-fill`, (f.stamina / f.maxStamina) * 100);
 
-    // Sync live cat HUD portrait!
     const pCanvas = document.getElementById(`${prefix}-portrait`) as HTMLCanvasElement | null;
     const pCtx = pCanvas?.getContext('2d');
     if (pCtx && pCanvas) {
@@ -1694,7 +1936,6 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
       );
     }
 
-    // Live Substitution CD Tracker ("算替身"!)
     const subPill = document.getElementById(`${prefix}-sub-pill`);
     if (subPill) {
       if (f.cdSub > 0.05) {
@@ -1706,6 +1947,22 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
       } else {
         subPill.classList.remove('cooling');
         subPill.textContent = '替身就绪';
+      }
+    }
+
+    const pipsEl = document.getElementById(`${prefix}-squad-pips`);
+    if (pipsEl && !isPractice && !snap.arcade && !snap.chaos) {
+      const pipSig = `${f.activeSquadIdx}_${f.squadBreeds.join(',')}`;
+      if (pipsEl.dataset.sig !== pipSig) {
+        pipsEl.dataset.sig = pipSig;
+        pipsEl.innerHTML = f.squadBreeds
+          .map((bid, idx) => {
+            const cls = idx === f.activeSquadIdx ? 'active' : idx < f.activeSquadIdx ? 'spent' : '';
+            const nm = getBreed(bid).name;
+            const icon = ['①', '②', '③'][idx] ?? String(idx + 1);
+            return `<span class="hud-squad-pip ${cls}" title="第${idx + 1}局：${nm}">${icon}</span>`;
+          })
+          .join('');
       }
     }
 
@@ -1733,17 +1990,21 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     }
   });
 
-  // Skill dock & Naruto Mobile Touch controls mirror YOUR fighter (P2 if online guest, else P1!)
+  // Skill dock & Naruto Mobile Touch controls mirror YOUR fighter!
   const me = state.mode === 'online' && net.role === 'guest' ? snap.p2 : snap.p1;
+  const sumNum = ['①', '②', '③'][me.summonIdx % 3] ?? '①';
   set('lbl-sk1', me.breed.skill1.shortName);
   set('lbl-sk2', me.breed.skill2.shortName);
-  set('lbl-sk3', me.breed.skill3.shortName);
-  set('lbl-sum', me.summon.shortName);
+  set('lbl-combo', '🔥' + me.breed.comboSkillName.slice(0, 4));
+  set('lbl-scroll', `${me.scroll.icon}${me.scroll.shortName.replace('秘卷·', '')}`);
+  set('lbl-sum', `${sumNum}${me.summon.shortName}`);
   set('lbl-ult', me.breed.ultimate.shortName);
+
   set('nbl-sk1', me.breed.skill1.shortName);
   set('nbl-sk2', me.breed.skill2.shortName);
-  set('nbl-sk3', me.breed.skill3.shortName);
-  set('nbl-sum', me.summon.shortName);
+  set('nbl-combo', '组合技');
+  set('nbl-scroll', me.scroll.shortName.replace('秘卷·', ''));
+  set('nbl-sum', `${sumNum}${me.summon.shortName.slice(0, 2)}`);
   set('nbl-ult', me.breed.ultimate.shortName);
 
   const syncSkill = (btnId: string, cdId: string, cd: number, readyText: string) => {
@@ -1759,12 +2020,32 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     }
   };
 
-  syncSkill('btn-sk1', 'cd-sk1', me.cdSkill1, '命中+1豆');
-  syncSkill('btn-sk2', 'cd-sk2', me.cdSkill2, '命中+1豆');
-  syncSkill('btn-sk3', 'cd-sk3', me.cdSkill3, '命中+1豆');
-  syncSkill('nb-sk1', 'nbcd-sk1', me.cdSkill1, '+1豆');
-  syncSkill('nb-sk2', 'nbcd-sk2', me.cdSkill2, '+1豆');
-  syncSkill('nb-sk3', 'nbcd-sk3', me.cdSkill3, '+1豆');
+  syncSkill('btn-sk1', 'cd-sk1', me.cdSkill1, '滑J变招');
+  syncSkill('btn-sk2', 'cd-sk2', me.cdSkill2, '滑J变招');
+  syncSkill('nb-sk1', 'nbcd-sk1', me.cdSkill1, '滑A变招');
+  syncSkill('nb-sk2', 'nbcd-sk2', me.cdSkill2, '滑A变招');
+
+  // Fusion Combo Skill (ready when BOTH Skill 1 & Skill 2 are ready!)
+  const syncCombo = (btnId: string, lblId: string) => {
+    const btn = document.getElementById(btnId);
+    const lbl = document.getElementById(lblId);
+    if (!btn || !lbl) return;
+    const ready = me.comboSkillReady;
+    btn.classList.toggle('combo-ready', ready);
+    btn.classList.toggle('on-cd', !ready);
+    lbl.textContent = ready ? '🔥可合击!' : '需双技就绪';
+  };
+  syncCombo('btn-combo', 'cd-combo');
+  const nbComboBtn = document.getElementById('nb-combo');
+  const nbComboLbl = document.getElementById('nbcd-combo');
+  if (nbComboBtn && nbComboLbl) {
+    nbComboBtn.classList.toggle('combo-ready', me.comboSkillReady);
+    nbComboBtn.classList.toggle('on-cd', !me.comboSkillReady);
+    nbComboLbl.textContent = me.comboSkillReady ? '可合击!' : '双技CD';
+  }
+
+  syncSkill('btn-scroll', 'cd-scroll', me.cdScroll, '秘卷就绪');
+  syncSkill('nb-scroll', 'nbcd-scroll', me.cdScroll, '就绪');
 
   const syncSub = (btnId: string, lblId: string, readyTxt: string) => {
     const subBtn = document.getElementById(btnId);
@@ -1784,10 +2065,10 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
   syncSub('btn-sub', 'cd-sub', '可替身');
   syncSub('nb-sub', 'nbcd-sub', '-1豆');
 
-  syncSkill('btn-sum', 'cd-sum', me.cdSummon, '可召唤');
+  syncSkill('btn-sum', 'cd-sum', me.cdSummon, `队列${(me.summonIdx % 3) + 1}/3`);
   syncSkill('btn-gum', 'cd-gum', me.cdGum, '嚼一嚼回血');
   syncSkill('btn-dash', 'cd-dash', me.cdDash, '躲大运');
-  syncSkill('nb-sum', 'nbcd-sum', me.cdSummon, '通灵');
+  syncSkill('nb-sum', 'nbcd-sum', me.cdSummon, `${(me.summonIdx % 3) + 1}/3`);
   syncSkill('nb-gum', 'nbcd-gum', me.cdGum, '回血');
   syncSkill('nb-dash', 'nbcd-dash', me.cdDash, '闪避');
 
@@ -1809,37 +2090,34 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     const p2 = snap.p2;
     const fmt = (cd: number, label: string) => (cd > 0.05 ? `${label}:${cd.toFixed(1)}s` : `${label}:就绪`);
     p2Dock.innerHTML = `
-      <span style="color:var(--p2);font-weight:900;">P2 技能状态：</span>
+      <span style="color:var(--p2);font-weight:900;">P2 状态：</span>
       <span>[2]${fmt(p2.cdSkill1, p2.breed.skill1.shortName)}</span>
       <span>[3]${fmt(p2.cdSkill2, p2.breed.skill2.shortName)}</span>
-      <span>[4]${fmt(p2.cdSkill3, p2.breed.skill3.shortName)}</span>
+      <span>[4]${fmt(p2.cdScroll, p2.scroll.shortName.replace('秘卷·', ''))}</span>
+      <span>[9]${p2.comboSkillReady ? '🔥组合技:可放' : '组合技:CD'}</span>
       <span>[6]${fmt(p2.cdSummon, p2.summon.shortName)}</span>
-      <span>[7]${fmt(p2.cdGum, '口香糖')}</span>
       <span>[8]奥义:${Math.floor(p2.chakra)}/4豆</span>
     `;
   }
 
-  // Inter-round BO3 cat picker overlay
+  // Fallback inter-round picker if pick_next is ever entered
   const pickOverlay = document.getElementById('pick-next-overlay');
   if (pickOverlay) {
     if (snap.phase === 'pick_next') {
       if (!nextPickDraft || nextPickDraft.roundKey !== snap.round) {
-        const nextP1Breed =
-          BREEDS.find((b) => !snap.usedBreedsP1.includes(b.id))?.id ?? BREEDS[0].id;
+        const nextP1Breed = BREEDS.find((b) => !snap.usedBreedsP1.includes(b.id))?.id ?? BREEDS[0].id;
         const unusedP2 = BREEDS.filter((b) => !snap.usedBreedsP2.includes(b.id));
         const nextP2Breed =
-          unusedP2.length > 0
-            ? unusedP2[Math.floor(Math.random() * unusedP2.length)].id
-            : BREEDS[0].id;
+          unusedP2.length > 0 ? unusedP2[Math.floor(Math.random() * unusedP2.length)].id : BREEDS[0].id;
         const nextP2Summon =
           state.mode === 'ai'
             ? SUMMONS[Math.floor(Math.random() * SUMMONS.length)].id
-            : state.p2.summonId;
+            : state.squadP2.summons[0];
 
         nextPickDraft = {
           roundKey: snap.round,
           p1BreedId: nextP1Breed,
-          p1SummonId: state.p1.summonId,
+          p1SummonId: state.squadP1.summons[0],
           p1KeepLook: false,
           p2BreedId: nextP2Breed,
           p2SummonId: nextP2Summon,
@@ -1854,14 +2132,18 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     }
   }
 
-  // Center banner, Match MVP Report & Match Over buttons
+  // Center banner, Match Over buttons (ABOVE report!), and Scrollable Report!
   const banner = document.getElementById('center-banner');
   const actions = document.getElementById('match-over-actions');
   const reportBox = document.getElementById('match-report-box');
   if (banner) {
     if (snap.bannerText && snap.phase !== 'pick_next') {
+      const wasInteractive = banner.classList.contains('interactive');
       banner.style.display = 'flex';
       banner.classList.toggle('interactive', snap.phase === 'match_over');
+      if (snap.phase === 'match_over' && !wasInteractive) {
+        banner.scrollTop = 0;
+      }
       set('banner-main', snap.bannerText);
       set('banner-sub', snap.bannerSub);
       if (actions) {
@@ -1877,6 +2159,7 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
       }
     } else {
       banner.style.display = 'none';
+      banner.classList.remove('interactive');
     }
   }
 }
@@ -1887,7 +2170,7 @@ function awardTitle(st: MatchPlayerStats, isWinner: boolean): string {
   if (st.gumSplats >= 1) return '🤡 口香糖糊脸受害者';
   if (st.dingDongCount >= 2) return '❄ 冰柜常驻叮咚基';
   if (st.beansFarmed >= 8) return '⚡ 决斗场蹭豆宗师';
-  if (st.maxCombo >= 7) return '🐾 百烈猫掌连击王';
+  if (st.maxCombo >= 9) return '🐾 稳连不掉体术宗师';
   if (st.subsUsed >= 3) return '📦 纸箱替身魔术师';
   return isWinner ? '🏆 吴斗赛新科猫王' : '🐱 虽败犹荣小猫咪';
 }
@@ -1895,16 +2178,16 @@ function awardTitle(st: MatchPlayerStats, isWinner: boolean): string {
 function renderMatchReport(snap: BattleHUDSnapshot): string {
   const col = (title: string, color: string, st: MatchPlayerStats, won: boolean) => `
     <div class="report-col">
-      <div style="font-size:14px;font-weight:900;color:${color};margin-bottom:4px;">${escapeHtml(title)} ${won ? '👑' : ''}</div>
-      <div>总造成伤害：<strong>${st.damageDealt}</strong> · 最高连击：<strong>${st.maxCombo}</strong></div>
-      <div>技能蹭豆：<strong>${st.beansFarmed} 次</strong> · 替身次数：<strong>${st.subsUsed} 次</strong></div>
-      <div>通灵命中：<strong>${st.summonHits} 次</strong> · 口香糖回血：<strong>+${st.gumHealed}</strong></div>
-      <div>变叮咚基：<strong>${st.dingDongCount} 次</strong> · 糊脸：<strong>${st.gumSplats} 次</strong></div>
+      <div style="font-size:13px;font-weight:900;color:${color};margin-bottom:3px;">${escapeHtml(title)} ${won ? '👑' : ''}</div>
+      <div>总伤害：<strong>${st.damageDealt}</strong> · 最高连击：<strong>${st.maxCombo}</strong></div>
+      <div>蹭豆：<strong>${st.beansFarmed} 次</strong> · 替身：<strong>${st.subsUsed} 次</strong></div>
+      <div>通灵命中：<strong>${st.summonHits} 次</strong> · 回血：<strong>+${st.gumHealed}</strong></div>
+      <div>叮咚基：<strong>${st.dingDongCount} 次</strong> · 糊脸：<strong>${st.gumSplats} 次</strong></div>
       <span class="award-chip">${awardTitle(st, won)}</span>
     </div>
   `;
   return `
-    <div style="font-size:14px;font-weight:900;">📊 吴斗赛 · 终场战报与整活称号</div>
+    <div style="font-size:13px;font-weight:900;">📊 吴斗赛 · 终场战报与整活称号</div>
     <div class="report-grid">
       ${col(`P1 · ${snap.p1.name}`, 'var(--p1)', snap.statsP1, snap.winner === 1)}
       ${col(`${state.mode === 'ai' ? 'AI' : 'P2'} · ${snap.p2.name}`, 'var(--p2)', snap.statsP2, snap.winner === 2)}
@@ -1916,217 +2199,41 @@ function renderPickNextModal(container: HTMLElement, snap: BattleHUDSnapshot): v
   if (!nextPickDraft) return;
   const draft = nextPickDraft;
   const nextRound = snap.round + 1;
-  const isPvp = state.mode === 'pvp';
-  const isOnlineHost = state.mode === 'online' && net.role === 'host';
-  const isOnlineGuest = state.mode === 'online' && net.role === 'guest';
-  const aiBreed = getBreed(draft.p2BreedId);
-  const aiSummon = getSummon(draft.p2SummonId);
+  const p1Lead = state.squadP1.cats[0];
+  const p2Lead = state.squadP2.cats[0];
 
   container.innerHTML = `
     <div class="pick-next-card">
       <div class="pick-next-head">
         <div>
-          <h2 class="pick-next-title">⚔ 第 ${nextRound} 回合 · 换只新猫登场！(BO3 当前比分 ${snap.p1.wins} : ${snap.p2.wins})</h2>
-          <div style="font-size:12px;color:#5b4d42;font-weight:700;">已出战过的猫咪本场休息，请选一只新猫继续决斗！</div>
+          <h2 class="pick-next-title">⚔ 第 ${nextRound} 回合 · 换猫登场！(当前比分 ${snap.p1.wins} : ${snap.p2.wins})</h2>
         </div>
-        <label style="font-size:13px;font-weight:800;display:flex;align-items:center;gap:6px;cursor:pointer;">
-          <input id="chk-keep-look" type="checkbox" ${draft.p1KeepLook ? 'checked' : ''} />
-          保留自定义捏脸外观
-        </label>
       </div>
-
-      <div class="pick-next-cols ${isPvp ? 'pvp' : ''}">
-        ${
-          !isOnlineGuest
-            ? `
-          <div>
-            <div class="cust-group-label" style="color:var(--p1);">P1 红方 · 选择第 ${nextRound} 局出战猫</div>
-            <div class="pick-mini-grid">
-              ${BREEDS.map((b) => {
-                const used = snap.usedBreedsP1.includes(b.id);
-                const sel = draft.p1BreedId === b.id;
-                return `
-                  <button class="pick-cat-btn ${sel ? 'selected' : ''}" data-next-p1="${b.id}" ${used ? 'disabled' : ''}>
-                    <div style="font-weight:900;font-size:14px;">${b.name} ${used ? '· 已出战' : ''}</div>
-                    <div style="font-size:11px;color:#5a4d42;font-weight:800;">攻${b.stats.atk} 敏${b.stats.agi} 防${b.stats.def} 耐${b.stats.sta}</div>
-                    <div style="font-size:11px;color:var(--teal);font-family:Consolas,monospace;margin-top:2px;">${b.codeName}</div>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-            <div class="chip-row" style="margin-top:8px;">
-              <span style="font-size:12px;font-weight:900;align-self:center;">顺便换通灵兽：</span>
-              ${SUMMONS.map(
-                (s) =>
-                  `<button class="opt-chip ${draft.p1SummonId === s.id ? 'active' : ''}" data-next-sum1="${s.id}">${s.shortName}</button>`,
-              ).join('')}
-            </div>
-          </div>
-        `
-            : `
-          <div>
-            <div class="cust-group-label" style="color:var(--p2);">你 (P2 蓝方) · 选择第 ${nextRound} 局出战猫</div>
-            <div class="pick-mini-grid">
-              ${BREEDS.map((b) => {
-                const used = snap.usedBreedsP2.includes(b.id);
-                const sel = draft.p2BreedId === b.id;
-                return `
-                  <button class="pick-cat-btn p2 ${sel ? 'selected' : ''}" data-next-p2="${b.id}" ${used ? 'disabled' : ''}>
-                    <div style="font-weight:900;font-size:14px;">${b.name} ${used ? '· 已出战' : ''}</div>
-                    <div style="font-size:11px;color:#5a4d42;font-weight:800;">攻${b.stats.atk} 敏${b.stats.agi} 防${b.stats.def} 耐${b.stats.sta}</div>
-                    <div style="font-size:11px;color:var(--teal);font-family:Consolas,monospace;margin-top:2px;">${b.codeName}</div>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-            <div class="chip-row" style="margin-top:8px;">
-              <span style="font-size:12px;font-weight:900;align-self:center;">顺便换通灵兽：</span>
-              ${SUMMONS.map(
-                (s) =>
-                  `<button class="opt-chip ${draft.p2SummonId === s.id ? 'active' : ''}" data-next-sum2="${s.id}">${s.shortName}</button>`,
-              ).join('')}
-            </div>
-          </div>
-        `
-        }
-
-        ${
-          isPvp
-            ? `
-          <div>
-            <div class="cust-group-label" style="color:var(--p2);">P2 蓝方 · 选择第 ${nextRound} 局出战猫</div>
-            <div class="pick-mini-grid">
-              ${BREEDS.map((b) => {
-                const used = snap.usedBreedsP2.includes(b.id);
-                const sel = draft.p2BreedId === b.id;
-                return `
-                  <button class="pick-cat-btn p2 ${sel ? 'selected' : ''}" data-next-p2="${b.id}" ${used ? 'disabled' : ''}>
-                    <div style="font-weight:900;font-size:14px;">${b.name} ${used ? '· 已出战' : ''}</div>
-                    <div style="font-size:11px;color:#5a4d42;font-weight:800;">攻${b.stats.atk} 敏${b.stats.agi} 防${b.stats.def} 耐${b.stats.sta}</div>
-                    <div style="font-size:11px;color:var(--teal);font-family:Consolas,monospace;margin-top:2px;">${b.codeName}</div>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-            <div class="chip-row" style="margin-top:8px;">
-              <span style="font-size:12px;font-weight:900;align-self:center;">P2 通灵兽：</span>
-              ${SUMMONS.map(
-                (s) =>
-                  `<button class="opt-chip ${draft.p2SummonId === s.id ? 'active' : ''}" data-next-sum2="${s.id}">${s.shortName}</button>`,
-              ).join('')}
-            </div>
-          </div>
-        `
-            : isOnlineHost
-              ? `
-          <div class="ai-next-box">
-            <div style="font-size:12px;font-weight:900;color:var(--p2);">🌐 联机好友状态</div>
-            <div id="online-pick-status" style="font-size:14px;font-weight:900;">${
-              state.guestNextPick ? `✅ 好友已锁定：${state.guestNextPick.customName}` : '等待好友挑选下一局猫咪...'
-            }</div>
-            <div style="font-size:12px;color:#475569;">等好友锁完或你直接点开战（自动帮好友挑新猫）。</div>
-          </div>
-        `
-              : isOnlineGuest
-                ? `
-          <div class="ai-next-box">
-            <div style="font-size:12px;font-weight:900;color:var(--p1);">🌐 等待房主开打</div>
-            <div style="font-size:13px;font-weight:800;">选好新猫后点下方「锁定新猫」，房主确认后立刻开战！</div>
-          </div>
-        `
-                : `
-          <div class="ai-next-box">
-            <div style="font-size:12px;font-weight:900;color:var(--p2);">🤖 AI 对手下一局情报</div>
-            <div style="font-size:18px;font-weight:900;">${aiBreed.name} (${aiBreed.tag})</div>
-            <div style="font-size:12px;font-weight:800;color:#42372f;">攻${aiBreed.stats.atk} · 敏${aiBreed.stats.agi} · 防${aiBreed.stats.def} · 耐${aiBreed.stats.sta}</div>
-            <div style="font-size:12px;color:#334155;">代码：${aiBreed.codeName}</div>
-            <div style="font-size:12px;font-weight:900;color:#b45309;">携带通灵：${aiSummon.name}</div>
-          </div>
-        `
-        }
-      </div>
-
       <div class="pick-next-footer">
-        <span style="font-size:12px;font-weight:800;color:#5a4d42;">提示：按 H 或点粉色按钮可嚼口香糖回血，小心被打断糊一脸！</span>
-        ${
-          isOnlineGuest
-            ? '<button id="btn-guest-lock-next" class="start-fight-btn" style="background:var(--p2);">🔒 锁定新猫（等待房主开打）</button>'
-            : `<button id="btn-confirm-next-round" class="start-fight-btn">🔥 确认出战，第 ${nextRound} 回合开打！</button>`
-        }
+        <button id="btn-confirm-next-round" class="start-fight-btn">🔥 确认出战，第 ${nextRound} 回合开打！</button>
       </div>
     </div>
   `;
-
-  attachRotatedVerticalScroll(container.querySelector<HTMLElement>('.pick-next-card'));
-  container.querySelectorAll<HTMLButtonElement>('[data-next-p1]').forEach((b) => {
-    b.onclick = () => {
-      sound.uiClick(580);
-      draft.p1BreedId = b.dataset.nextP1 as FighterLoadout['breedId'];
-      renderPickNextModal(container, snap);
-    };
-  });
-  container.querySelectorAll<HTMLButtonElement>('[data-next-sum1]').forEach((b) => {
-    b.onclick = () => {
-      sound.uiClick(620);
-      draft.p1SummonId = b.dataset.nextSum1 as FighterLoadout['summonId'];
-      renderPickNextModal(container, snap);
-    };
-  });
-  container.querySelectorAll<HTMLButtonElement>('[data-next-p2]').forEach((b) => {
-    b.onclick = () => {
-      sound.uiClick(580);
-      draft.p2BreedId = b.dataset.nextP2 as FighterLoadout['breedId'];
-      renderPickNextModal(container, snap);
-    };
-  });
-  container.querySelectorAll<HTMLButtonElement>('[data-next-sum2]').forEach((b) => {
-    b.onclick = () => {
-      sound.uiClick(620);
-      draft.p2SummonId = b.dataset.nextSum2 as FighterLoadout['summonId'];
-      renderPickNextModal(container, snap);
-    };
-  });
-  const keepChk = container.querySelector<HTMLInputElement>('#chk-keep-look');
-  if (keepChk) {
-    keepChk.onchange = () => {
-      draft.p1KeepLook = keepChk.checked;
-    };
-  }
-
-  container.querySelector('#btn-guest-lock-next')?.addEventListener('click', (e) => {
-    const b2 = getBreed(draft.p2BreedId);
-    const nextP2: FighterLoadout = {
-      breedId: b2.id,
-      patchId: state.p2.patchId,
-      summonId: draft.p2SummonId,
-      appearance: draft.p1KeepLook ? cloneAppearance(state.p2.appearance) : cloneAppearance(b2.defaultAppearance),
-      customName: draft.p1KeepLook ? state.p2.customName : b2.title,
-    };
-    net.send('next_pick', { loadout: nextP2, ready: true });
-    (e.currentTarget as HTMLButtonElement).textContent = '✅ 已锁定！等房主开始第 ' + nextRound + ' 局';
-  });
 
   container.querySelector('#btn-confirm-next-round')?.addEventListener('click', () => {
     const b1 = getBreed(draft.p1BreedId);
     const b2 = getBreed(draft.p2BreedId);
     const nextP1: FighterLoadout = {
       breedId: b1.id,
-      patchId: state.p1.patchId,
+      patchId: p1Lead.patchId,
       summonId: draft.p1SummonId,
-      appearance: draft.p1KeepLook ? cloneAppearance(state.p1.appearance) : cloneAppearance(b1.defaultAppearance),
-      customName: draft.p1KeepLook ? state.p1.customName : b1.title,
+      scrollId: p1Lead.scrollId,
+      appearance: cloneAppearance(b1.defaultAppearance),
+      customName: b1.title,
     };
-    const nextP2: FighterLoadout =
-      isOnlineHost && state.guestNextPick
-        ? state.guestNextPick
-        : {
-            breedId: b2.id,
-            patchId: state.p2.patchId,
-            summonId: draft.p2SummonId,
-            appearance: cloneAppearance(b2.defaultAppearance),
-            customName: b2.title,
-          };
-    state.guestNextPick = null;
+    const nextP2: FighterLoadout = {
+      breedId: b2.id,
+      patchId: p2Lead.patchId,
+      summonId: draft.p2SummonId,
+      scrollId: p2Lead.scrollId,
+      appearance: cloneAppearance(b2.defaultAppearance),
+      customName: b2.title,
+    };
     duelEngine?.confirmNextRoundLoadouts(nextP1, nextP2);
   });
 }

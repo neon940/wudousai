@@ -35,6 +35,10 @@ export interface CatPose {
   coalHeat?: number; // Siamese 挖煤黑化 0..1 (gets visibly darker like a real Siamese in winter!)
   shadowStealth?: boolean; // Black Cat "Cat.render() == null" ghostly stealth with glowing eyes!
   catnipDizzy?: boolean; // High on Catnip Cloud (hearts & spirals!)
+  parryStance?: boolean; // Glowing emerald hex guard-counter barrier!
+  grabbed?: boolean; // Purple armor-shattering grab lock ring!
+  frozenIce?: boolean; // Frozen solid in ice by Frost Scroll!
+  castColor?: string; // Crisp startup cast-ring glow so skill releases are 100% readable!
   pancake?: boolean; // Flattened into a hilarious flat Cat Pancake (猫饼) by Dayun Truck!
   whirled?: number; // Spinning wildly in Big Dog's Bruce Tornado head-thrash (布鲁斯大旋风)!
   boxTrapped?: boolean; // Giant parcel box jammed on head by Box Drop summon!
@@ -341,6 +345,51 @@ export function drawCat(
         sy *= 0.84;
         ctx.rotate(pose.facing * 0.3);
       }
+    } else if (atkBreed === 'british') {
+      // 🎩 英短胖爵: 1A绅士直拳 -> 2A茶杯横拍 -> 3A圆肚震击 -> 4A银毛滑铲 -> 5A皇家肚腩坐!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 10 * scale, 0);
+        ctx.rotate(pose.facing * 0.12);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 4 * scale);
+        ctx.rotate(pose.facing * -0.18);
+      } else if (atkStep === 3) {
+        // Big plush silver belly bounce!
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -atkSwing * 6 * scale);
+        sx *= 1 + atkSwing * 0.28;
+        sy *= 1 + atkSwing * 0.12;
+      } else if (atkStep === 4) {
+        ctx.translate(pose.facing * atkSwing * 22 * scale, 4 * scale);
+        sx *= 1.24;
+        sy *= 0.72;
+      } else {
+        // 5A Royal Sumo Bounce Slam!
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -Math.sin(pose.animPhase * Math.PI) * 30 * scale);
+        sx *= 1.24;
+        sy *= 0.86;
+      }
+    } else if (atkBreed === 'bengal') {
+      // 🐆 孟加拉豹猫: 1A豹影快爪 -> 2A双爪连撕 -> 3A丛林旋风尾 -> 4A腾空飞扑 -> 5A猎王裂空斩!
+      if (atkStep === 1) {
+        ctx.translate(pose.facing * atkSwing * 14 * scale, -2 * scale);
+        ctx.rotate(pose.facing * 0.18);
+      } else if (atkStep === 2) {
+        ctx.translate(pose.facing * atkSwing * 17 * scale, -atkSwing * 7 * scale);
+        ctx.rotate(pose.facing * (-0.25 + pose.animPhase * 0.55));
+      } else if (atkStep === 3) {
+        ctx.translate(pose.facing * atkSwing * 10 * scale, -atkSwing * 12 * scale);
+        const sp = Math.cos(pose.animPhase * Math.PI * 2);
+        sx *= Math.abs(sp) < 0.28 ? 0.28 : Math.abs(sp);
+        if (sp < 0) sx = -sx;
+      } else if (atkStep === 4) {
+        // Apex predator pounce!
+        ctx.translate(pose.facing * atkSwing * 25 * scale, -atkSwing * 18 * scale);
+        ctx.rotate(pose.facing * 0.34);
+      } else {
+        // 5A Jungle Apex Rend!
+        ctx.translate(pose.facing * atkSwing * 22 * scale, -atkSwing * 22 * scale);
+        ctx.rotate(pose.facing * (-0.52 + pose.animPhase * 1.15));
+      }
     } else {
       // 🐯 中华狸花 (default): 1A咏春直拳 -> 2A双爪X斩 -> 3A360°神龙扫尾 -> 4A倒挂兔子蹬鹰 -> 5A功夫烈焰飞踹!
       if (atkStep === 1) {
@@ -368,15 +417,64 @@ export function drawCat(
 
   ctx.scale(pose.facing * sx, sy);
 
-  // Super armor golden aura
+  // Super armor golden aura (unmistakable Naruto-style golden霸体 glow!)
   if (pose.superArmor) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
-    ctx.lineWidth = 4;
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.96)';
+    ctx.lineWidth = 4.5;
     ctx.shadowColor = '#F59E0B';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.ellipse(4, -24, m.bw + 18, m.bh + 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Skill startup cast halo ring (so players ALWAYS clearly see when a skill triggers!)
+  if (pose.castColor && (pose.state === 'skill' || pose.state === 'ultimate')) {
+    ctx.save();
+    const expand = 0.6 + pose.animPhase * 0.85;
+    ctx.globalAlpha = Math.max(0.18, 1 - pose.animPhase * 0.78);
+    ctx.strokeStyle = pose.castColor;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(4, -20, (m.bw + 22) * expand, (m.bh + 18) * expand, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Emerald Guard/Parry Stance Hex Barrier!
+  if (pose.parryStance) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 4;
+    ctx.shadowColor = '#34D399';
     ctx.shadowBlur = 14;
     ctx.beginPath();
-    ctx.ellipse(4, -22, m.bw + 16, m.bh + 18, 0, 0, Math.PI * 2);
+    for (let k = 0; k < 6; k++) {
+      const a = pose.time * 2.5 + (k * Math.PI) / 3;
+      const hx = 6 + Math.cos(a) * (m.bw + 22);
+      const hy = -26 + Math.sin(a) * (m.bh + 22);
+      if (k === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Purple Armor-Shattering Grab Lock Ring!
+  if (pose.grabbed) {
+    ctx.save();
+    ctx.strokeStyle = '#A855F7';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.ellipse(2, -24, m.bw + 16, m.bh + 16, -pose.time * 5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -464,7 +562,8 @@ export function drawCat(
     (atkBreed === 'ragdoll' && atkStep === 3) ||
     (atkBreed === 'siamese' && atkStep === 3) ||
     (atkBreed === 'munchkin' && atkStep === 3) ||
-    (atkBreed === 'blackcat' && atkStep === 3)
+    (atkBreed === 'blackcat' && atkStep === 3) ||
+    (atkBreed === 'bengal' && atkStep === 3)
   ) {
     const auraColor =
       atkBreed === 'mainecoon'
@@ -479,7 +578,9 @@ export function drawCat(
                 ? '#FACC15'
                 : atkBreed === 'blackcat'
                   ? '#10B981'
-                  : '#FACC15';
+                  : atkBreed === 'bengal'
+                    ? '#D97706'
+                    : '#FACC15';
     ctx.save();
     ctx.strokeStyle = auraColor;
     ctx.lineWidth = 7;
@@ -560,8 +661,8 @@ export function drawCat(
     });
   } else {
     const legCol = appearance.pattern === 'siamese' ? appearance.secondaryColor : appearance.primaryColor;
-    drawLeg(ctx, legCol, -m.bw * 0.56, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 9, pose);
-    drawLeg(ctx, legCol, m.bw * 0.42, -m.legH, m.legH, Math.sin(runCycle) * 9, pose);
+    drawLeg(ctx, legCol, -m.bw * 0.56, -m.legH, m.legH, Math.sin(runCycle + Math.PI) * 9, pose, true);
+    drawLeg(ctx, legCol, m.bw * 0.42, -m.legH, m.legH, Math.sin(runCycle) * 9, pose, true);
   }
 
   // Puffed back fur spikes anchored flush onto the curved torso ellipse (drawn behind torso outline!)
@@ -594,11 +695,23 @@ export function drawCat(
   ctx.save();
   ctx.clip();
   drawBodyPattern(ctx, appearance, 0, bodyY, m.bw, m.bh);
-  // Subtle belly shading
-  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  // Soft 2.5D cel-shading: glossy upper spine rim highlight + warm lower belly shadow!
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
   ctx.beginPath();
-  ctx.ellipse(-2, bodyY + m.bh * 0.65, m.bw, m.bh * 0.55, 0, 0, Math.PI * 2);
+  ctx.ellipse(-3, bodyY - m.bh * 0.58, m.bw * 0.72, m.bh * 0.34, -0.08, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = 'rgba(15,23,42,0.13)';
+  ctx.beginPath();
+  ctx.ellipse(-2, bodyY + m.bh * 0.62, m.bw * 0.98, m.bh * 0.52, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Subtle cool rim highlight on pitch-black fur so dark cats pop against dark night arenas!
+  if (appearance.primaryColor.toLowerCase() === '#191b22' || appearance.primaryColor.toLowerCase() === '#26282e') {
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, bodyY, m.bw - 1.5, m.bh - 1.5, 0, -Math.PI * 0.85, -Math.PI * 0.15);
+    ctx.stroke();
+  }
   // Siamese progressive "挖煤黑化" torso darkening!
   if ((pose.coalHeat ?? 0) > 0.15) {
     ctx.fillStyle = `rgba(28, 22, 18, ${Math.min(0.62, pose.coalHeat! * 0.58)})`;
@@ -635,7 +748,8 @@ export function drawCat(
     (atkBreed === 'ragdoll' && atkStep === 2) ||
     (atkBreed === 'calico' && atkStep === 3) ||
     (atkBreed === 'siamese' && (atkStep === 2 || atkStep === 5)) ||
-    (atkBreed === 'blackcat' && (atkStep === 2 || atkStep === 5));
+    (atkBreed === 'blackcat' && (atkStep === 2 || atkStep === 5)) ||
+    (atkBreed === 'bengal' && (atkStep === 2 || atkStep === 5));
   const isTuckedPaws =
     isKickPose ||
     (atkBreed === 'tabby' && atkStep === 3) ||
@@ -756,6 +870,51 @@ export function drawCat(
     ctx.restore();
   }
 
+  // Black Cat fluttering emerald-black ninja scarf behind neck!
+  if (pose.breedId === 'blackcat') {
+    const wave = Math.sin(pose.time * 14) * 5;
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(headX - 10, headY + m.headR - 2);
+    ctx.quadraticCurveTo(headX - 28, headY + m.headR - 4 + wave, headX - 44, headY + m.headR + 4 - wave);
+    ctx.stroke();
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Orange Cat cute golden bell collar / Calico red collar with golden koban coin!
+  if (pose.breedId === 'orange' || pose.breedId === 'calico') {
+    ctx.save();
+    ctx.translate(headX - 4, headY + m.headR - 2);
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-11, -2);
+    ctx.quadraticCurveTo(0, 5, 11, -1);
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    if (pose.breedId === 'calico') {
+      ctx.beginPath();
+      ctx.ellipse(2, 6, 4.5, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(2, 5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Bowtie at neck
   if (appearance.accessory === 'bowtie') {
     ctx.save();
@@ -796,6 +955,31 @@ export function drawCat(
   }
 
   ctx.restore();
+
+  // Frozen solid in crystalline ice block when hit by 秘卷·冻雪!
+  if (pose.frozenIce && !pose.stiffDingDongJi) {
+    ctx.save();
+    ctx.translate(x, y);
+    const iceG = ctx.createLinearGradient(-46 * scale, -82 * scale, 46 * scale, 8 * scale);
+    iceG.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
+    iceG.addColorStop(0.5, 'rgba(56, 189, 248, 0.48)');
+    iceG.addColorStop(1, 'rgba(2, 132, 199, 0.62)');
+    ctx.fillStyle = iceG;
+    ctx.strokeStyle = '#0284C7';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.roundRect(-48 * scale, -84 * scale, 96 * scale, 90 * scale, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '900 13px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#1D1815';
+    ctx.strokeText('❄ 冻雪冰封!', 0, -90 * scale);
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillText('❄ 冻雪冰封!', 0, -90 * scale);
+    ctx.restore();
+  }
 
   // Stiff KO "叮咚基" comic badge (+ giant sparkling crystal ice block in Winter snow!)
   if (pose.stiffDingDongJi) {
@@ -885,6 +1069,7 @@ function drawLeg(
   h: number,
   swingX: number,
   pose: CatPose,
+  isBack = false,
 ): void {
   ctx.save();
   ctx.translate(x, y);
@@ -896,6 +1081,18 @@ function drawLeg(
   ctx.beginPath();
   ctx.roundRect(-5, -4, 11, h + 6, 5);
   ctx.fill();
+  if (isBack) {
+    // Subtle 2.5D depth darkening on far-side legs
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.fill();
+  }
+  ctx.stroke();
+  // Cute paw toe-divider detail at bottom of paw
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0.5, h - 1);
+  ctx.lineTo(0.5, h + 2);
   ctx.stroke();
   ctx.restore();
 }
@@ -1035,6 +1232,47 @@ function drawBodyPattern(
     ctx.ellipse(cx + bw * 0.42, cy + bh * 0.16, bw * 0.56, bh * 0.72, -0.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
+  } else if (a.pattern === 'silver_shaded') {
+    // Luxury Silver-Shaded British Shorthair: snowy white belly & soft silver-grey shaded mantle on top!
+    const grad = ctx.createLinearGradient(cx, cy - bh, cx, cy + bh);
+    grad.addColorStop(0, a.secondaryColor || '#64748B');
+    grad.addColorStop(0.45, 'rgba(148, 163, 184, 0.35)');
+    grad.addColorStop(0.68, '#FFFFFF');
+    grad.addColorStop(1, '#FFFFFF');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - bw - 2, cy - bh - 2, bw * 2 + 4, bh * 2 + 4);
+    // Subtle plush tabby shadow rings along shoulder
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+    ctx.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + i * 11, cy - bh + 2);
+      ctx.lineTo(cx + i * 11 - 2, cy - bh * 0.25);
+      ctx.stroke();
+    }
+  } else if (a.pattern === 'leopard') {
+    // Bengal Cat authentic two-tone Leopard Rosettes (dark espresso C-rings + warm amber centers)!
+    ctx.fillStyle = '#FFF7E6';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, cy + bh * 0.65, bw * 0.85, bh * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const spots = [
+      { x: -18, y: -8, r: 6.5 },
+      { x: -4, y: -11, r: 7 },
+      { x: 11, y: -7, r: 6.5 },
+      { x: -12, y: 4, r: 6 },
+      { x: 4, y: 3, r: 6.5 },
+      { x: 19, y: 5, r: 5.5 },
+    ];
+    spots.forEach((s) => {
+      ctx.fillStyle = '#B45309';
+      ctx.strokeStyle = a.secondaryColor || '#451A03';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(cx + s.x, cy + s.y, s.r, s.r * 0.78, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
   }
 }
 
@@ -1217,7 +1455,36 @@ function drawCatHead(
     ctx.ellipse(-r * 0.62, r * 0.25, r * 0.48, r * 0.42, 0.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
+  } else if (a.pattern === 'silver_shaded') {
+    // Silver-shaded plush round British crown + bright white cheeks!
+    const hg = ctx.createLinearGradient(0, -r, 0, r);
+    hg.addColorStop(0, a.secondaryColor || '#64748B');
+    hg.addColorStop(0.45, 'rgba(226, 232, 240, 0.35)');
+    hg.addColorStop(0.65, '#FFFFFF');
+    hg.addColorStop(1, '#FFFFFF');
+    ctx.fillStyle = hg;
+    ctx.fillRect(-r * 1.2, -r * 1.1, r * 2.4, r * 2.2);
+  } else if (a.pattern === 'leopard') {
+    // Bengal forehead wild stripes + crisp cream muzzle pads!
+    ctx.fillStyle = '#FFF7E6';
+    ctx.beginPath();
+    ctx.ellipse(6, r * 0.46, r * 0.58, r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = a.secondaryColor || '#451A03';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    [-5, 0, 5].forEach((fx) => {
+      ctx.beginPath();
+      ctx.moveTo(fx, -r * 0.88);
+      ctx.lineTo(fx + 1, -r * 0.42);
+      ctx.stroke();
+    });
   }
+  // Soft 2.5D head top highlight crescent
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(-2, -r * 0.52, r * 0.65, r * 0.28, -0.1, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
   // Re-declare exact head ellipse path so stroke draws ONLY the clean head outline!
@@ -1607,6 +1874,24 @@ function drawHeadAccessory(
     ctx.beginPath();
     ctx.arc(3, -r * 1.24, 2.3, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  } else if (a.accessory === 'monocle') {
+    // Aristocratic golden British Shorthair monocle + chain!
+    ctx.save();
+    ctx.strokeStyle = '#EAB308';
+    ctx.lineWidth = 2.6;
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+    ctx.beginPath();
+    ctx.arc(11.5, -3, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Delicate hanging gold chain
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(18, -2);
+    ctx.quadraticCurveTo(21, 9, 13, 18);
+    ctx.stroke();
     ctx.restore();
   } else if (a.accessory === 'shades') {
     ctx.save();
@@ -2158,6 +2443,207 @@ export function drawCatnipCloud(
     ctx.textAlign = 'center';
     ctx.fillStyle = i % 2 === 0 ? '#065F46' : '#BE185D';
     ctx.fillText(i % 2 === 0 ? '🌿' : '❤', px, py + 5);
+  }
+  ctx.restore();
+}
+
+export function drawGiantGoose(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  time: number,
+  pecking: boolean,
+): void {
+  // Iconic Village Boss White Goose (村口霸王大白鹅) with massive flapping wings!
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing * 1.25, 1.25);
+  const flap = Math.sin(time * 28) * 18;
+  const peckLunge = pecking ? Math.sin(time * 36) * 12 : 0;
+
+  // Wide flapping back wing (huge Y-axis visual presence!)
+  ctx.fillStyle = '#E2E8F0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(-10, -26);
+  ctx.quadraticCurveTo(-36, -68 + flap, 12, -58 + flap * 0.6);
+  ctx.quadraticCurveTo(20, -34, 8, -20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Orange webbed feet sprinting!
+  const step = Math.sin(time * 24) * 9;
+  ctx.strokeStyle = '#EA580C';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-6, -10);
+  ctx.lineTo(-10 + step, 4);
+  ctx.moveTo(8, -10);
+  ctx.lineTo(12 - step, 4);
+  ctx.stroke();
+
+  // Plump white goose body
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(-4, -22, 34, 20, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Front flapping wing
+  ctx.fillStyle = '#F8FAFC';
+  ctx.beginPath();
+  ctx.moveTo(-16, -24);
+  ctx.quadraticCurveTo(-40, -54 - flap, 6, -42 - flap * 0.5);
+  ctx.quadraticCurveTo(10, -20, -16, -24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Aggressive long lunging S-neck & head!
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(20, -26);
+  ctx.quadraticCurveTo(34, -46, 46 + peckLunge, -38);
+  ctx.stroke();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 9;
+  ctx.stroke();
+
+  // Head + furious eyebrow + honking orange knobbed beak!
+  const hx = 48 + peckLunge;
+  const hy = -38;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Knob & wide open honking beak
+  ctx.fillStyle = '#F97316';
+  ctx.beginPath();
+  ctx.arc(hx + 7, hy - 8, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(hx + 8, hy - 5);
+  ctx.lineTo(hx + 26, hy - 9);
+  ctx.lineTo(hx + 10, hy);
+  ctx.lineTo(hx + 24, hy + 7);
+  ctx.lineTo(hx + 7, hy + 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Angry eye!
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(hx + 2, hy - 2, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(hx - 4, hy - 7);
+  ctx.lineTo(hx + 7, hy - 4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawFloorShark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  time: number,
+  erupting: boolean,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  if (!erupting) {
+    // Slicing water rift + giant grey dorsal fin tracking across the arena floor!
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.35)';
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 56, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.scale(facing, 1);
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-26, 2);
+    ctx.quadraticCurveTo(-8, -56, 22, -46);
+    ctx.quadraticCurveTo(8, -18, 18, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Massive Naruto Kisame-style Great White Shark erupting straight UP in a turquoise water geyser!
+    const surge = Math.sin(time * 24) * 5;
+    const grad = ctx.createLinearGradient(0, 12, 0, -180);
+    grad.addColorStop(0, 'rgba(2, 132, 199, 0.86)');
+    grad.addColorStop(0.65, 'rgba(56, 189, 248, 0.72)');
+    grad.addColorStop(1, 'rgba(224, 242, 254, 0.25)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, -68, 72, 92, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant Shark Head bursting upward!
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-54, 8);
+    ctx.quadraticCurveTo(-52, -135 + surge, 0, -158 + surge);
+    ctx.quadraticCurveTo(52, -135 + surge, 54, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // White shark underbelly + wide chomping crimson mouth with razor teeth!
+    ctx.fillStyle = '#E2E8F0';
+    ctx.beginPath();
+    ctx.ellipse(0, -34 + surge, 34, 48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#991B1B';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, -88 + surge, 38, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Sharp white teeth rows!
+    ctx.fillStyle = '#FFFFFF';
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 10 - 4, -108 + surge);
+      ctx.lineTo(i * 10, -94 + surge);
+      ctx.lineTo(i * 10 + 4, -108 + surge);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(i * 10 - 4, -68 + surge);
+      ctx.lineTo(i * 10, -82 + surge);
+      ctx.lineTo(i * 10 + 4, -68 + surge);
+      ctx.fill();
+    }
+    // Fierce yellow shark eyes
+    ctx.fillStyle = '#FEF08A';
+    [-26, 26].forEach((ex) => {
+      ctx.beginPath();
+      ctx.arc(ex, -118 + surge, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
   }
   ctx.restore();
 }

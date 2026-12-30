@@ -125,10 +125,11 @@ input:focus-visible {
 .seg-btn {
   border: none;
   background: transparent;
-  padding: 6px 12px;
-  font-size: 13px;
+  padding: 5px 9px;
+  font-size: 12.5px;
   font-weight: 800;
   transition: background 0.12s;
+  white-space: nowrap;
 }
 
 .seg-btn.active {
@@ -142,10 +143,11 @@ input:focus-visible {
   border: 3px solid var(--ink);
   box-shadow: var(--shadow);
   border-radius: 12px;
-  padding: 9px 22px;
-  font-size: 16px;
+  padding: 8px 16px;
+  font-size: 15px;
   font-weight: 900;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
   transition: transform 0.08s, box-shadow 0.08s;
 }
 
@@ -452,11 +454,119 @@ input:focus-visible {
   padding: 3px 8px;
 }
 
+/* 3-Cat Squad Relay Slots inside Lobby Left Card */
+.squad-slots-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.squad-slot-btn {
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  background: var(--paper-deep);
+  padding: 5px 6px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: transform 0.08s;
+}
+
+.squad-slot-btn.active {
+  background: #fef08a;
+  box-shadow: var(--shadow-sm);
+  border-color: var(--p1);
+  border-width: 3px;
+}
+
+.squad-slot-btn.p2.active {
+  border-color: var(--p2);
+  background: var(--p2-soft);
+}
+
+.squad-slot-role {
+  font-size: 10px;
+  font-weight: 900;
+  color: #6b5c4f;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.squad-slot-name {
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.squad-slot-scroll {
+  font-size: 10px;
+  font-weight: 800;
+  color: #6d28d9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summon-queue-btn {
+  border: 2.5px solid var(--ink);
+  background: #fffbeb;
+  border-radius: 9px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.summon-queue-btn.active {
+  background: #f59e0b;
+  color: #1d1815;
+  box-shadow: var(--shadow-sm);
+}
+
+.skill-tag-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  background: #fef9c3;
+  color: #92400e;
+  margin-right: 4px;
+}
+
+.skill-tag-pill.grab {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.skill-tag-pill.parry {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.skill-tag-pill.poke {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.skill-tag-pill.combo {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
 /* ==================== RIGHT BUILDER TABS ==================== */
 .builder-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
   margin-bottom: 12px;
 }
 
@@ -464,9 +574,10 @@ input:focus-visible {
   border: 2.5px solid var(--ink);
   background: var(--paper-deep);
   border-radius: 10px;
-  padding: 8px 6px;
-  font-size: 14px;
+  padding: 7px 4px;
+  font-size: 13px;
   font-weight: 900;
+  white-space: nowrap;
 }
 
 .builder-tab.active {
@@ -659,7 +770,9 @@ kbd {
 .hud-fighter {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .hud-fighter.p2 {
@@ -791,13 +904,49 @@ kbd {
   font-weight: 900;
   background: #171c26;
   color: #2dd4bf;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 6px;
+  max-width: 115px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.hud-squad-pips {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.hud-squad-pip {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 0 4px;
+  line-height: 15px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  background: #e5d8bd;
+  color: #5b4d42;
+  white-space: nowrap;
+}
+
+.hud-squad-pip.active {
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 0 4px var(--gold);
+}
+
+.hud-squad-pip.spent {
+  opacity: 0.45;
+  text-decoration: line-through;
 }
 
 .win-stars {
   display: flex;
   gap: 4px;
+  align-items: center;
 }
 
 .win-star {
@@ -1000,44 +1149,64 @@ kbd {
 .center-banner {
   position: absolute;
   inset: 0;
+  z-index: 25;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   pointer-events: none;
   text-align: center;
-  padding: 20px;
+  padding: 16px;
 }
 
 .center-banner.interactive {
   pointer-events: auto;
-  background: rgba(20, 16, 14, 0.52);
+  justify-content: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: rgba(20, 16, 14, 0.80);
+  padding: 14px 16px 32px;
+  gap: 8px;
 }
 
 .banner-main {
-  font-size: clamp(36px, 5.4vw, 68px);
+  font-size: clamp(32px, 5vw, 62px);
   font-weight: 900;
   color: #fff;
   -webkit-text-stroke: 3px var(--ink);
   text-shadow: 5px 5px 0 var(--ink);
   letter-spacing: 2px;
+  flex-shrink: 0;
 }
 
 .banner-sub {
-  margin-top: 6px;
-  font-size: 18px;
+  margin-top: 2px;
+  font-size: 16px;
   font-weight: 900;
   background: var(--ink);
   color: var(--gold);
-  padding: 6px 18px;
+  padding: 5px 16px;
   border-radius: 10px;
   border: 2.5px solid var(--gold);
+  flex-shrink: 0;
 }
 
 .match-over-actions {
-  margin-top: 18px;
+  margin-top: 6px;
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.battle-shell.match-ended .touch-overlay {
+  opacity: 0.1;
+  pointer-events: none !important;
+}
+
+.battle-shell.match-ended .touch-overlay * {
+  pointer-events: none !important;
 }
 
 /* Bottom Naruto Skill Dock */
@@ -1077,6 +1246,21 @@ kbd {
 .skill-btn.ready-ult {
   background: linear-gradient(135deg, #fde047, #f97316);
   animation: pulse-ult 0.9s infinite alternate;
+}
+
+.skill-btn.combo-ready {
+  background: linear-gradient(135deg, #fef08a, #fb7185);
+  border-color: #b91c1c;
+  animation: pulse-ult 0.85s infinite alternate;
+}
+
+.skill-btn.scroll-btn {
+  background: #f5f3ff;
+  border-color: #6d28d9;
+}
+
+.skill-btn.scroll-btn .skill-key {
+  background: #6d28d9;
 }
 
 .skill-btn.gum-btn {
@@ -1335,8 +1519,8 @@ kbd {
 }
 
 .naruto-btn .nb-title {
-  font-size: 11px;
-  max-width: 92%;
+  font-size: 10.5px;
+  max-width: 96%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1344,7 +1528,7 @@ kbd {
 }
 
 .naruto-btn .nb-cd {
-  font-size: 10px;
+  font-size: 9.5px;
   color: #fef08a;
   font-weight: 900;
   display: block;
@@ -1361,7 +1545,16 @@ kbd {
   font-size: 15px;
 }
 
-/* Fan-arc Skills 1, 2, 3 wrapping top-left of Normal Attack! */
+.nb-attack.slide-target {
+  box-shadow: 0 0 22px #facc15, 0 0 0 4px #fef08a, 0 4px 0 var(--ink);
+  transform: scale(1.08);
+}
+
+.naruto-btn.sliding-armed {
+  box-shadow: 0 0 16px #38bdf8, 0 0 0 3px #fef08a;
+}
+
+/* Fan-arc Skills 1, 2 (slide to Attack = alternate move!) & Fusion Combo orb! */
 .nb-sk1 {
   right: 12px;
   bottom: 102px;
@@ -1378,15 +1571,21 @@ kbd {
   background: radial-gradient(circle at 35% 30%, #c084fc, #7c3aed);
 }
 
-.nb-sk3 {
+.nb-combo {
   right: 100px;
-  bottom: 18px;
+  bottom: 16px;
   width: 58px;
   height: 58px;
-  background: radial-gradient(circle at 35% 30%, #34d399, #059669);
+  background: radial-gradient(circle at 35% 30%, #fb7185, #be123c);
 }
 
-/* Outer ring: Ultimate (leftmost golden orb), Substitution, Summon, Gum, Dash! */
+.nb-combo.combo-ready {
+  box-shadow: 0 0 16px #facc15, 0 4px 0 var(--ink);
+  border-color: #fef08a;
+  animation: pulse-ult 0.85s infinite alternate;
+}
+
+/* Outer ring: Ultimate (leftmost golden orb), Secret Scroll, Substitution, Summon, Gum, Dash! */
 .nb-ult {
   right: 174px;
   bottom: 10px;
@@ -1401,17 +1600,26 @@ kbd {
   animation: pulse-ult 0.8s infinite alternate;
 }
 
-.nb-btn-sub {
-  right: 150px;
-  bottom: 92px;
+.nb-scroll {
+  right: 152px;
+  bottom: 90px;
   width: 56px;
   height: 56px;
+  background: radial-gradient(circle at 35% 30%, #a78bfa, #5b21b6);
+  border-color: #e9d5ff;
+}
+
+.nb-btn-sub {
+  right: 150px;
+  bottom: 156px;
+  width: 54px;
+  height: 54px;
   background: radial-gradient(circle at 35% 30%, #2dd4bf, #0f766e);
 }
 
 .nb-sum {
   right: 84px;
-  bottom: 152px;
+  bottom: 154px;
   width: 56px;
   height: 56px;
   background: radial-gradient(circle at 35% 30%, #fbbf24, #b45309);
@@ -1420,14 +1628,14 @@ kbd {
 .nb-gum {
   right: 16px;
   bottom: 170px;
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   background: radial-gradient(circle at 35% 30%, #f9a8d4, #be185d);
 }
 
 .nb-dash {
   right: 222px;
-  bottom: 92px;
+  bottom: 88px;
   width: 50px;
   height: 50px;
   background: radial-gradient(circle at 35% 30%, #94a3b8, #334155);
@@ -1836,8 +2044,11 @@ body.landscape-lock {
   font-size: 12px;
 }
 
-#app.landscape-root .sub-cd-pill,
 #app.landscape-root .hud-status-tag {
+  display: none !important;
+}
+
+#app.landscape-root .sub-cd-pill {
   font-size: 10px;
   padding: 1px 5px;
 }
@@ -1992,7 +2203,79 @@ body.landscape-lock {
   font-size: 15px;
 }
 
+#app.landscape-root .center-banner.interactive {
+  padding: 8px 12px 24px;
+  touch-action: none;
+  gap: 5px;
+}
+
+#app.landscape-root .banner-main {
+  font-size: clamp(22px, 4.2vw, 34px);
+  -webkit-text-stroke: 2px var(--ink);
+  text-shadow: 3px 3px 0 var(--ink);
+}
+
+#app.landscape-root .banner-sub {
+  font-size: 12px;
+  padding: 3px 12px;
+}
+
+#app.landscape-root .match-over-actions .start-fight-btn,
+#app.landscape-root .match-over-actions .mini-btn {
+  padding: 6px 14px !important;
+  font-size: 13px !important;
+}
+
+#app.landscape-root .match-report-box {
+  margin-top: 4px;
+  padding: 8px 12px;
+  width: min(580px, 95%);
+}
+
+#app.landscape-root .report-grid {
+  font-size: 11px;
+  gap: 6px;
+}
+
+#app.landscape-root .report-col {
+  padding: 6px 8px;
+  line-height: 1.45;
+}
+
 @media (max-height: 520px) {
+  .hud-status-tag {
+    display: none !important;
+  }
+  .center-banner.interactive {
+    padding: 8px 12px 22px;
+    gap: 5px;
+  }
+  .banner-main {
+    font-size: clamp(22px, 4.2vw, 36px);
+    -webkit-text-stroke: 2px var(--ink);
+  }
+  .banner-sub {
+    font-size: 13px;
+    padding: 3px 12px;
+  }
+  .match-over-actions .start-fight-btn,
+  .match-over-actions .mini-btn {
+    padding: 7px 14px !important;
+    font-size: 13px !important;
+  }
+  .match-report-box {
+    margin-top: 4px;
+    padding: 8px 12px;
+    width: min(580px, 95%);
+  }
+  .report-grid {
+    font-size: 11px;
+    gap: 6px;
+  }
+  .report-col {
+    padding: 6px 8px;
+    line-height: 1.45;
+  }
   .battle-shell {
     height: 100dvh;
     max-width: 100%;

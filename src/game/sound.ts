@@ -486,6 +486,100 @@ class SoundEngine {
     osc.stop(t + 0.13);
   }
 
+  public parryClang(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Crisp Naruto-style metallic Guard/Counter CLANG!!
+    [980, 1480, 2240].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.86, t + 0.28);
+      g.gain.setValueAtTime(0.22 / (i + 1), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    });
+  }
+
+  public grabSnap(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Heavy armor-shattering GRAB impact!
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(360, t);
+    osc.frequency.exponentialRampToValueAtTime(68, t + 0.19);
+    g.gain.setValueAtTime(0.28, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.22);
+  }
+
+  public scrollActivate(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [440, 659.25, 880, 1318.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t + i * 0.025);
+      g.gain.setValueAtTime(0.14, t + i * 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.025 + 0.2);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t + i * 0.025);
+      osc.stop(t + i * 0.025 + 0.22);
+    });
+  }
+
+  public gooseHonk(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Hilarious aggressive village goose HONK-HONK!
+    [0, 0.16].forEach((off) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(510, t + off);
+      osc.frequency.exponentialRampToValueAtTime(320, t + off + 0.13);
+      filter.type = 'bandpass';
+      filter.frequency.value = 1150;
+      filter.Q.value = 3.2;
+      g.gain.setValueAtTime(0.24, t + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.14);
+      osc.connect(filter).connect(g).connect(ctx.destination);
+      osc.start(t + off);
+      osc.stop(t + off + 0.15);
+    });
+  }
+
+  public sharkSplash(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.36);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(520, t);
+    filter.frequency.exponentialRampToValueAtTime(1900, t + 0.12);
+    filter.frequency.exponentialRampToValueAtTime(320, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t);
+  }
+
   public truckHorn(): void {
     const ctx = this.ensure();
     if (!ctx) return;

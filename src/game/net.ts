@@ -1,4 +1,4 @@
-import type { ArenaId, ArenaSize, FighterLoadout } from './types';
+import type { ArenaId, ArenaSize, FighterLoadout, SquadConfig } from './types';
 
 export type NetRole = 'none' | 'host' | 'guest';
 
@@ -13,7 +13,9 @@ export interface RemoteInputPacket {
   attackHeld: boolean;
   skill1: boolean;
   skill2: boolean;
-  skill3: boolean;
+  skill1Slide?: boolean;
+  skill2Slide?: boolean;
+  scroll: boolean;
   sub: boolean;
   summon: boolean;
   ult: boolean;
@@ -29,6 +31,7 @@ export interface NetEventHandlers {
   onRoomError?: (msg: string) => void;
   onLobbySync?: (payload: {
     loadout: FighterLoadout;
+    squad?: SquadConfig;
     ready: boolean;
     arenaChoice?: ArenaId | 'random';
     arenaSize?: ArenaSize;
@@ -38,6 +41,8 @@ export interface NetEventHandlers {
     arenaSize?: ArenaSize;
     p1: FighterLoadout;
     p2: FighterLoadout;
+    squadP1?: SquadConfig;
+    squadP2?: SquadConfig;
   }) => void;
   onRemoteInput?: (input: RemoteInputPacket) => void;
   onFrameSync?: (frame: unknown) => void;

@@ -8,7 +8,9 @@ export type BreedId =
   | 'calico'
   | 'siamese'
   | 'munchkin'
-  | 'blackcat';
+  | 'blackcat'
+  | 'british'
+  | 'bengal';
 
 export type PatchId =
   | 'cucumber_jump'
@@ -24,7 +26,18 @@ export type SummonId =
   | 'box_drop'
   | 'laser_dot'
   | 'cucumber_rain'
-  | 'catnip_cloud';
+  | 'catnip_cloud'
+  | 'goose_charge'
+  | 'shark_chomp';
+
+export type ScrollId =
+  | 'super_armor'
+  | 'dispel'
+  | 'frost_snow'
+  | 'cyclone'
+  | 'thunder_strike'
+  | 'chakra_surge'
+  | 'counter_paw';
 
 export type ArenaId =
   | 'coder_desk'
@@ -34,7 +47,7 @@ export type ArenaId =
   | 'winter_snow';
 
 export type BodyType = 'chubby' | 'standard' | 'long' | 'munchkin' | 'giant';
-export type FurPattern = 'solid' | 'bicolor' | 'cow' | 'calico' | 'tabby' | 'siamese' | 'smoke';
+export type FurPattern = 'solid' | 'bicolor' | 'cow' | 'calico' | 'tabby' | 'siamese' | 'smoke' | 'silver_shaded' | 'leopard';
 export type EarStyle = 'pointed' | 'folded' | 'big' | 'notched' | 'lynx';
 export type EyeStyle = 'round' | 'fierce' | 'heterochromia' | 'squint' | 'dot';
 export type TailStyle = 'fluffy' | 'whip' | 'bobtail' | 'puffed';
@@ -46,6 +59,7 @@ export type AccessoryId =
   | 'box_helmet'
   | 'duck'
   | 'bowtie'
+  | 'monocle'
   | 'cone';
 
 export interface CatAppearance {
@@ -71,8 +85,21 @@ export interface SkillMeta {
   name: string;
   shortName: string;
   desc: string;
+  slideName?: string; // 技能滑普攻 alternate move name!
+  slideDesc?: string;
+  tags?: ('摸奖' | '抓取' | '防反' | '霸体' | '隐身' | '位移')[];
   cooldown: number; // seconds
   staminaCost: number;
+  accent: string;
+}
+
+export interface ScrollSpec {
+  id: ScrollId;
+  name: string;
+  shortName: string;
+  icon: string;
+  desc: string;
+  cooldown: number;
   accent: string;
 }
 
@@ -89,7 +116,8 @@ export interface BreedSpec {
   codeDesc: string;
   skill1: SkillMeta;
   skill2: SkillMeta;
-  skill3: SkillMeta;
+  comboSkillName: string; // 技能1+技能2 组合技名称!
+  comboSkillDesc: string; // 组合技效果说明
   ultimate: SkillMeta;
   defaultAppearance: CatAppearance;
 }
@@ -138,8 +166,15 @@ export interface FighterLoadout {
   breedId: BreedId;
   patchId: PatchId;
   summonId: SummonId;
+  scrollId?: ScrollId;
   appearance: CatAppearance;
   customName: string;
+}
+
+export interface SquadConfig {
+  cats: [FighterLoadout, FighterLoadout, FighterLoadout];
+  summons: [SummonId, SummonId, SummonId];
+  scrollId: ScrollId;
 }
 
 export interface MatchConfig {
@@ -150,4 +185,6 @@ export interface MatchConfig {
   netRole?: 'none' | 'host' | 'guest';
   p1: FighterLoadout;
   p2: FighterLoadout;
+  squadP1?: SquadConfig;
+  squadP2?: SquadConfig;
 }
