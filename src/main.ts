@@ -14,6 +14,7 @@ import {
   FUR_SWATCHES,
   getArena,
   getBreed,
+  getBreedPASteps,
   getPatch,
   getScroll,
   getSummon,
@@ -1004,10 +1005,11 @@ function bindLobbyEvents(): void {
   }
 
   document.getElementById('btn-test-swipe')?.addEventListener('click', (e) => {
-    state.previewComboStep = (state.previewComboStep % 5) + 1;
+    const maxSteps = getBreedPASteps(activeFighter().breedId);
+    state.previewComboStep = (state.previewComboStep % maxSteps) + 1;
     state.previewAttackTimer = 0.45;
-    sound.swipe(0.88 + state.previewComboStep * 0.14);
-    (e.currentTarget as HTMLButtonElement).textContent = `🐾 试打 ${state.previewComboStep}A (连点切段)`;
+    sound.swipe(0.86 + (state.previewComboStep / maxSteps) * 0.58);
+    (e.currentTarget as HTMLButtonElement).textContent = `🐾 试打 ${state.previewComboStep}A/${maxSteps}A (连点切段)`;
   });
 
   document.getElementById('btn-random-look')?.addEventListener('click', () => {
@@ -1892,7 +1894,11 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     if (moveEl && moveEl.dataset.breedId !== moveSig) {
       moveEl.dataset.breedId = moveSig;
       const moves = PA_MOVE_NAMES[snap.p1.breed.id] ?? ['1A', '2A', '3A', '4A', '5A'];
-      moveEl.innerHTML = `<strong>5A稳连：</strong>${moves.join('→')} | <strong>滑普攻(K→J/L→J)：</strong>${snap.p1.breed.skill1.slideName ?? ''} / ${snap.p1.breed.skill2.slideName ?? ''} | <strong>🔥技能互滑/K+L组合技：</strong>${snap.p1.breed.comboSkillName}`;
+      moveEl.innerHTML = `<strong>${moves.length}A稳连：</strong>${moves.join('→')} | <strong>滑普攻(K→J/L→J)：</strong>${snap.p1.breed.skill1.slideName ?? ''} / ${snap.p1.breed.skill2.slideName ?? ''} | <strong>🔥技能互滑/K+L组合技：</strong>${snap.p1.breed.comboSkillName}`;
+      const atkNameEl = document.querySelector('#btn-atk .skill-name');
+      const atkCdEl = document.querySelector('#btn-atk .skill-cd-label');
+      if (atkNameEl) atkNameEl.textContent = `稳连${moves.length}A`;
+      if (atkCdEl) atkCdEl.textContent = `1A~${moves.length}A`;
     }
   }
 

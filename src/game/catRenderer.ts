@@ -1,4 +1,4 @@
-import type { BreedId, CatAppearance } from './types';
+import type { BreedId, CatAppearance, GrabKind } from './types';
 
 export interface CatPose {
   facing: 1 | -1;
@@ -36,7 +36,8 @@ export interface CatPose {
   shadowStealth?: boolean; // Black Cat "Cat.render() == null" ghostly stealth with glowing eyes!
   catnipDizzy?: boolean; // High on Catnip Cloud (hearts & spirals!)
   parryStance?: boolean; // Glowing emerald hex guard-counter barrier!
-  grabbed?: boolean; // Purple armor-shattering grab lock ring!
+  grabbed?: boolean; // Grab lock indicator!
+  grabKind?: GrabKind; // Distinct restraint visual per grab type!
   grabProgress?: number; // 0..1 remaining Grab Hold animation progress!
   frozenIce?: boolean; // Frozen solid in ice by Frost Scroll!
   castColor?: string; // Crisp startup cast-ring glow so skill releases are 100% readable!
@@ -127,94 +128,98 @@ export function drawCat(
     ctx.translate(0, 22 * scale);
   }
 
-  // True Grab mid-air suspended struggling animation!
+  // True Grab struggling animation tailored per restraint kind!
   if (pose.grabbed) {
-    ctx.translate(Math.sin(pose.time * 52) * 5.5 * scale, -10 * scale);
-    ctx.rotate(Math.sin(pose.time * 38) * 0.22);
+    if (pose.grabKind === 'water_bubble') {
+      ctx.translate(Math.sin(pose.time * 8) * 3.5 * scale, -12 * scale + Math.sin(pose.time * 10) * 5 * scale);
+      ctx.rotate(Math.sin(pose.time * 6) * 0.14);
+    } else if (pose.grabKind === 'suplex') {
+      ctx.translate(0, -14 * scale);
+      ctx.rotate(pose.facing * (-0.9 + Math.sin(pose.time * 24) * 0.35));
+    } else if (pose.grabKind === 'vine_bind') {
+      ctx.translate(Math.sin(pose.time * 40) * 2.5 * scale, 0);
+      ctx.rotate(Math.sin(pose.time * 26) * 0.08);
+    } else if (pose.grabKind === 'pharaoh_coffin') {
+      ctx.translate(Math.sin(pose.time * 44) * 2.8 * scale, -2 * scale);
+      ctx.rotate(Math.sin(pose.time * 24) * 0.06);
+    } else {
+      ctx.translate(Math.sin(pose.time * 52) * 5.5 * scale, -10 * scale);
+      ctx.rotate(Math.sin(pose.time * 38) * 0.22);
+    }
   }
 
-  // Bespoke 5-hit Normal Attack choreography per Cat Breed (7 cats × 5 distinct moves)!
+  // Bespoke 4A/5A/6A Normal Attack choreography per Cat Breed (12 distinct martial-arts sets)!
   const atkStep = pose.state === 'attack' ? (pose.comboStep ?? 1) : 0;
   const atkBreed = pose.breedId ?? 'tabby';
   const atkSwing = Math.sin(Math.min(1, pose.animPhase) * Math.PI);
   if (atkStep > 0) {
     if (atkBreed === 'orange') {
-      // 🍊 大橘重装: 1A重掌 -> 2A肚腩顶撞 -> 3A坐地泰山震 -> 4A橘球滚翻 -> 5A十斤大坐重压!
+      // 🍊 大橘重装 (4A): 1A橘座直掌 -> 2A肥肚顶撞 -> 3A泰山坐地震 -> 4A烈焰滚砸!
       if (atkStep === 1) {
-        ctx.translate(pose.facing * atkSwing * 10 * scale, 0);
+        ctx.translate(pose.facing * atkSwing * 11 * scale, 0);
         ctx.rotate(pose.facing * atkSwing * 0.16);
       } else if (atkStep === 2) {
-        // Big puffed belly thrust!
-        ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 4 * scale);
+        ctx.translate(pose.facing * atkSwing * 19 * scale, -atkSwing * 4 * scale);
         sx *= 1 + atkSwing * 0.28;
         sy *= 1 + atkSwing * 0.14;
         ctx.rotate(pose.facing * -0.22 * atkSwing);
       } else if (atkStep === 3) {
-        // Heavy sumo butt-drop slam!
-        ctx.translate(0, -Math.max(0, 0.5 - pose.animPhase) * 34 * scale);
+        ctx.translate(0, -Math.sin(pose.animPhase * Math.PI) * 28 * scale);
         sx *= 1 + atkSwing * 0.3;
-        sy *= 1 - atkSwing * 0.25;
-      } else if (atkStep === 4) {
-        // Curled chubby orange barrel roll!
-        ctx.translate(pose.facing * atkSwing * 14 * scale, -24 * scale);
-        ctx.rotate(pose.facing * pose.animPhase * Math.PI * 2);
-        ctx.translate(0, 24 * scale);
+        sy *= 1 - atkSwing * 0.24;
       } else {
-        // 5A Ten-pound Sumo Meteor Slam!
-        ctx.translate(pose.facing * atkSwing * 12 * scale, -Math.sin(pose.animPhase * Math.PI) * 32 * scale);
+        // 4A Flaming Orange Barrel Roll Slam!
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -22 * scale);
+        ctx.rotate(pose.facing * pose.animPhase * Math.PI * 2);
+        ctx.translate(0, 22 * scale);
         sx *= 1.24;
         sy *= 0.88;
-        ctx.rotate(pose.facing * (pose.animPhase > 0.5 ? 0.25 : -0.35));
       }
     } else if (atkBreed === 'cow') {
-      // 🐄 疯批奶牛: 1A极速快爪 -> 2A乱抓三连 -> 3A疯转陀螺 -> 4A瞬步反划 -> 5A午夜下劈!
+      // 🐄 疯批奶牛 (6A): 1A极速左爪 -> 2A抽风右抓 -> 3A电光连挠 -> 4A3AM雷陀螺 -> 5A瞬步穿背 -> 6A午夜雷劈!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 14 * scale, 0);
-        ctx.rotate(pose.facing * 0.2);
+        ctx.rotate(pose.facing * 0.18);
       } else if (atkStep === 2) {
-        ctx.translate(pose.facing * (10 + Math.sin(pose.time * 55) * 6) * scale, -atkSwing * 8 * scale);
-        ctx.rotate(pose.facing * (-0.18 + Math.sin(pose.time * 48) * 0.24));
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -atkSwing * 6 * scale);
+        ctx.rotate(pose.facing * -0.18);
       } else if (atkStep === 3) {
-        // Frantic 720° 3AM Zoomies Spinning Top!
+        ctx.translate(pose.facing * (10 + Math.sin(pose.time * 58) * 6) * scale, -atkSwing * 8 * scale);
+        ctx.rotate(pose.facing * (-0.18 + Math.sin(pose.time * 50) * 0.25));
+      } else if (atkStep === 4) {
+        // Frantic 720° 3AM Thunder Beyblade!
         ctx.translate(0, -14 * scale);
         const spin = Math.cos(pose.animPhase * Math.PI * 4);
         sx *= Math.abs(spin) < 0.25 ? 0.25 : Math.abs(spin);
         if (spin < 0) sx = -sx;
-      } else if (atkStep === 4) {
+      } else if (atkStep === 5) {
         // Flicker backstab slash!
-        ctx.translate(pose.facing * atkSwing * 18 * scale, -10 * scale);
+        ctx.translate(pose.facing * atkSwing * 20 * scale, -10 * scale);
         ctx.rotate(pose.facing * -0.45);
       } else {
-        // 5A Overhead Midnight Cleave!
-        ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 16 * scale);
-        ctx.rotate(pose.facing * (-0.75 + pose.animPhase * 1.45));
+        // 6A Overhead Midnight Thunder Cleave!
+        ctx.translate(pose.facing * atkSwing * 22 * scale, -atkSwing * 18 * scale);
+        ctx.rotate(pose.facing * (-0.75 + pose.animPhase * 1.48));
       }
     } else if (atkBreed === 'mainecoon') {
-      // 🦁 缅因巨兽: 1A霸王长爪 -> 2A反手裂空 -> 3A巨尾砸地 -> 4A雄狮冲肩 -> 5A百兽三爪重劈!
+      // 🦁 缅因巨兽 (4A): 1A霸王长爪 -> 2A反手裂空 -> 3A巨尾扫地砸 -> 4A百兽裂地劈!
       if (atkStep === 1) {
-        ctx.translate(pose.facing * atkSwing * 12 * scale, -4 * scale);
+        ctx.translate(pose.facing * atkSwing * 13 * scale, -4 * scale);
         ctx.rotate(pose.facing * 0.14);
       } else if (atkStep === 2) {
-        ctx.translate(pose.facing * atkSwing * 16 * scale, -8 * scale);
+        ctx.translate(pose.facing * atkSwing * 17 * scale, -8 * scale);
         ctx.rotate(pose.facing * (-0.3 + pose.animPhase * 0.65));
       } else if (atkStep === 3) {
-        // Giant heavy tail floor-slam!
-        ctx.translate(pose.facing * 6 * scale, -atkSwing * 16 * scale);
+        ctx.translate(pose.facing * 8 * scale, -atkSwing * 16 * scale);
         ctx.rotate(pose.facing * (0.4 - pose.animPhase * 0.9));
-      } else if (atkStep === 4) {
-        // Lion Shoulder Tackle!
-        ctx.translate(pose.facing * atkSwing * 24 * scale, -6 * scale);
-        sx *= 1.18;
-        ctx.rotate(pose.facing * 0.26);
       } else {
-        // 5A Apex Lion Ground-Rend Slash!
-        ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 22 * scale);
-        sx *= 1.15;
+        ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 22 * scale);
+        sx *= 1.18;
         sy *= 1.12;
-        ctx.rotate(pose.facing * (-0.55 + pose.animPhase * 1.05));
+        ctx.rotate(pose.facing * (-0.55 + pose.animPhase * 1.08));
       }
     } else if (atkBreed === 'ragdoll') {
-      // 🎀 布偶仙女: 1A轻拍 -> 2A静电双爪 -> 3A仙女芭蕾转圈 -> 4A甩尾小毛球 -> 5A静电雷鸣推掌!
+      // 🎀 布偶仙女 (5A): 1A仙女轻拍 -> 2A静电双爪 -> 3A芭蕾水环 -> 4A甩尾水弹 -> 5A浪花推掌!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 8 * scale, -atkSwing * 4 * scale);
         ctx.rotate(pose.facing * -0.08);
@@ -222,65 +227,56 @@ export function drawCat(
         ctx.translate(pose.facing * atkSwing * 11 * scale, -atkSwing * 7 * scale);
         ctx.rotate(pose.facing * 0.16);
       } else if (atkStep === 3) {
-        // Graceful ballerina twirl!
         ctx.translate(0, -atkSwing * 14 * scale);
         const twirl = Math.cos(pose.animPhase * Math.PI * 2);
         sx *= Math.abs(twirl) < 0.3 ? 0.3 : Math.abs(twirl);
         if (twirl < 0) sx = -sx;
       } else if (atkStep === 4) {
-        // Elegant tail-flick hairball cast!
-        ctx.translate(-pose.facing * atkSwing * 8 * scale, -atkSwing * 8 * scale);
-        ctx.rotate(pose.facing * -0.24 * atkSwing);
+        // Forward tail-flick water orb (no recoil drift!)
+        ctx.translate(pose.facing * atkSwing * 6 * scale, -atkSwing * 8 * scale);
+        ctx.rotate(pose.facing * -0.18 * atkSwing);
       } else {
-        // 5A Fairy Static Burst Push!
-        ctx.translate(-pose.facing * atkSwing * 6 * scale, -atkSwing * 12 * scale);
+        ctx.translate(pose.facing * atkSwing * 10 * scale, -atkSwing * 12 * scale);
         sx *= 1 + atkSwing * 0.16;
         sy *= 1 + atkSwing * 0.16;
       }
     } else if (atkBreed === 'sphynx') {
-      // 👽 无毛斯芬克斯: 1A滑溜耳光 -> 2A扁平液态扫腿 -> 3A贴地蛇形滑铲 -> 4A金眼凝视闪 -> 5A法老金刃抽脸!
+      // 👽 无毛斯芬克斯 (5A): 1A圣蛇耳光 -> 2A流沙低扫 -> 3A黄金滑步 -> 4A荷鲁斯眼闪 -> 5A法老月牙刃!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 12 * scale, 0);
         ctx.rotate(pose.facing * 0.15);
       } else if (atkStep === 2 || atkStep === 3) {
-        // Ultra-slick flat liquid low slide!
         ctx.translate(pose.facing * atkSwing * (atkStep === 3 ? 24 : 15) * scale, 4 * scale);
         sx *= 1.38;
         sy *= 0.52;
       } else if (atkStep === 4) {
-        // Floating eerie Pharaoh glare!
         ctx.translate(0, -atkSwing * 16 * scale);
         ctx.rotate(pose.facing * -0.15);
       } else {
-        // 5A Golden Pharaoh Crescent Chop!
         ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 12 * scale);
         ctx.rotate(pose.facing * (-0.5 + pose.animPhase * 1.1));
       }
     } else if (atkBreed === 'calico') {
-      // 🪙 三花大姐头: 1A正手耳光 -> 2A傲娇反手扇 -> 3A招财猫狂招连拍 -> 4A甩招财小铜钱 -> 5A女王空翻爆金币踢!
+      // 🪙 三花大姐头 (5A): 1A正手娇掌 -> 2A樱花反扇 -> 3A招财狂拍 -> 4A甩手铜钱 -> 5A空翻爆金币!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 10 * scale, 0);
         ctx.rotate(pose.facing * 0.16);
       } else if (atkStep === 2) {
-        // Sassy backhand head-toss slap!
         ctx.translate(pose.facing * atkSwing * 13 * scale, -atkSwing * 5 * scale);
         ctx.rotate(pose.facing * -0.24 * atkSwing);
       } else if (atkStep === 3) {
-        // Classic Maneki-Neko frantic paw beckoning stance!
         ctx.translate(pose.facing * 6 * scale, -Math.abs(Math.sin(pose.time * 36)) * 8 * scale);
         ctx.rotate(pose.facing * -0.18);
       } else if (atkStep === 4) {
-        // Chic coin-flick flourish!
-        ctx.translate(-pose.facing * atkSwing * 6 * scale, -atkSwing * 6 * scale);
-        ctx.rotate(pose.facing * -0.22);
+        ctx.translate(pose.facing * atkSwing * 6 * scale, -atkSwing * 6 * scale);
+        ctx.rotate(pose.facing * -0.18);
       } else {
-        // 5A Royal High Backflip Gold-Coin Kick!
         ctx.translate(pose.facing * atkSwing * 16 * scale, -26 * scale);
         ctx.rotate(pose.facing * (-0.3 - pose.animPhase * Math.PI * 1.85));
         ctx.translate(0, 22 * scale);
       }
     } else if (atkBreed === 'siamese') {
-      // 🖤 挖煤暹罗: 1A黑爪刺拳 -> 2A话痨甩头 -> 3A煤灰回旋踢 -> 4A挖煤飞扑 -> 5A焦炭升龙爪!
+      // 🖤 挖煤暹罗 (5A): 1A黑爪冰刺 -> 2A话痨音吼 -> 3A冰霜旋踢 -> 4A挖煤飞扑 -> 5A极寒升龙爪!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 13 * scale, 0);
         ctx.rotate(pose.facing * 0.16);
@@ -288,22 +284,19 @@ export function drawCat(
         ctx.translate(pose.facing * atkSwing * 10 * scale, -Math.abs(Math.sin(pose.time * 40)) * 7 * scale);
         ctx.rotate(pose.facing * (-0.22 + atkSwing * 0.35));
       } else if (atkStep === 3) {
-        // Nimble soot-trail spinning kick!
         ctx.translate(pose.facing * atkSwing * 8 * scale, -atkSwing * 12 * scale);
         const sp = Math.cos(pose.animPhase * Math.PI * 2);
         sx *= Math.abs(sp) < 0.28 ? 0.28 : Math.abs(sp);
         if (sp < 0) sx = -sx;
       } else if (atkStep === 4) {
-        // Low coal-mining lunge pounce!
         ctx.translate(pose.facing * atkSwing * 22 * scale, -atkSwing * 14 * scale);
         ctx.rotate(pose.facing * 0.3);
       } else {
-        // 5A Soaring Charcoal Dragon Uppercut!
         ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 30 * scale);
         ctx.rotate(pose.facing * -0.58);
       }
     } else if (atkBreed === 'munchkin') {
-      // 🐥 矮脚曼基康: 1A短手萌拳 -> 2A小脚连蹬 -> 3A低盘陀螺 -> 4A小鸭头槌 -> 5A雪球弹簧重砸!
+      // 🐥 矮脚曼基康 (6A): 1A短手萌拳 -> 2A小脚连蹬 -> 3A彩虹陀螺 -> 4A巨鸭头槌 -> 5A星糖上顶 -> 6A雪球弹簧砸!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 11 * scale, 2 * scale);
         ctx.rotate(pose.facing * 0.12);
@@ -311,24 +304,24 @@ export function drawCat(
         ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 9 * scale);
         ctx.rotate(pose.facing * -0.25);
       } else if (atkStep === 3) {
-        // Ultra-low flat chassis Beyblade spin!
         ctx.translate(pose.facing * atkSwing * 12 * scale, 4 * scale);
         sy *= 0.72;
         const spin = Math.cos(pose.animPhase * Math.PI * 4);
         sx *= Math.abs(spin) < 0.28 ? 0.28 : Math.abs(spin);
         if (spin < 0) sx = -sx;
       } else if (atkStep === 4) {
-        // Duck-headbutt forward ram!
         ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 6 * scale);
         ctx.rotate(pose.facing * 0.38);
+      } else if (atkStep === 5) {
+        ctx.translate(pose.facing * atkSwing * 10 * scale, -atkSwing * 26 * scale);
+        ctx.rotate(pose.facing * -0.45);
       } else {
-        // 5A Bouncing Snowball Spring Slam!
-        ctx.translate(pose.facing * atkSwing * 16 * scale, -22 * scale);
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -22 * scale);
         ctx.rotate(pose.facing * pose.animPhase * Math.PI * 2);
         ctx.translate(0, 22 * scale);
       }
     } else if (atkBreed === 'blackcat') {
-      // 🌑 无情黑猫: 1A暗影快爪 -> 2A残影二连 -> 3A影分身夹击 -> 4A夜煞闪身踢 -> 5A月下居合断!
+      // 🌑 无情黑猫 (5A): 1A暗影快爪 -> 2A残影十字 -> 3A鬼火分身 -> 4A夜煞凌空踢 -> 5A月下居合断!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 15 * scale, 0);
         ctx.rotate(pose.facing * 0.22);
@@ -336,47 +329,37 @@ export function drawCat(
         ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 6 * scale);
         ctx.rotate(pose.facing * (-0.28 + pose.animPhase * 0.6));
       } else if (atkStep === 3) {
-        // Shadow-clone double-strike flicker!
         ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 10 * scale);
         const sp = Math.cos(pose.animPhase * Math.PI * 2);
         sx *= Math.abs(sp) < 0.3 ? 0.3 : Math.abs(sp);
         if (sp < 0) sx = -sx;
       } else if (atkStep === 4) {
-        // High shadow crescent kick!
         ctx.translate(pose.facing * atkSwing * 20 * scale, -atkSwing * 18 * scale);
         ctx.rotate(pose.facing * -0.46);
       } else {
-        // 5A Moonlight Iaijutsu Flash-Draw Slash!
         ctx.translate(pose.facing * atkSwing * 28 * scale, -atkSwing * 10 * scale);
         sx *= 1.24;
         sy *= 0.84;
         ctx.rotate(pose.facing * 0.3);
       }
     } else if (atkBreed === 'british') {
-      // 🎩 英短胖爵: 1A绅士直拳 -> 2A茶杯横拍 -> 3A圆肚震击 -> 4A银毛滑铲 -> 5A皇家肚腩坐!
+      // 🎩 英短胖爵 (4A): 1A绅士礼帽拳 -> 2A银壶横拍 -> 3A圆肚震击 -> 4A皇家骑士剑斩!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 10 * scale, 0);
         ctx.rotate(pose.facing * 0.12);
       } else if (atkStep === 2) {
-        ctx.translate(pose.facing * atkSwing * 14 * scale, -atkSwing * 4 * scale);
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -atkSwing * 4 * scale);
         ctx.rotate(pose.facing * -0.18);
       } else if (atkStep === 3) {
-        // Big plush silver belly bounce!
         ctx.translate(pose.facing * atkSwing * 16 * scale, -atkSwing * 6 * scale);
         sx *= 1 + atkSwing * 0.28;
         sy *= 1 + atkSwing * 0.12;
-      } else if (atkStep === 4) {
-        ctx.translate(pose.facing * atkSwing * 22 * scale, 4 * scale);
-        sx *= 1.24;
-        sy *= 0.72;
       } else {
-        // 5A Royal Sumo Bounce Slam!
-        ctx.translate(pose.facing * atkSwing * 16 * scale, -Math.sin(pose.animPhase * Math.PI) * 30 * scale);
-        sx *= 1.24;
-        sy *= 0.86;
+        ctx.translate(pose.facing * atkSwing * 18 * scale, -atkSwing * 16 * scale);
+        ctx.rotate(pose.facing * (-0.38 + pose.animPhase * 0.92));
       }
     } else if (atkBreed === 'bengal') {
-      // 🐆 孟加拉豹猫: 1A豹影快爪 -> 2A双爪连撕 -> 3A丛林旋风尾 -> 4A腾空飞扑 -> 5A猎王裂空斩!
+      // 🐆 孟加拉豹猫 (6A): 1A豹影快爪 -> 2A双爪交叉撕 -> 3A丛林旋风尾 -> 4A荆棘短藤拉 -> 5A猎豹腾空扑 -> 6A猎王裂空斩!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 14 * scale, -2 * scale);
         ctx.rotate(pose.facing * 0.18);
@@ -389,22 +372,23 @@ export function drawCat(
         sx *= Math.abs(sp) < 0.28 ? 0.28 : Math.abs(sp);
         if (sp < 0) sx = -sx;
       } else if (atkStep === 4) {
-        // Apex predator pounce!
-        ctx.translate(pose.facing * atkSwing * 25 * scale, -atkSwing * 18 * scale);
+        ctx.translate(pose.facing * atkSwing * 16 * scale, -atkSwing * 6 * scale);
+        ctx.rotate(pose.facing * -0.18);
+      } else if (atkStep === 5) {
+        ctx.translate(pose.facing * atkSwing * 26 * scale, -atkSwing * 20 * scale);
         ctx.rotate(pose.facing * 0.34);
       } else {
-        // 5A Jungle Apex Rend!
         ctx.translate(pose.facing * atkSwing * 22 * scale, -atkSwing * 22 * scale);
         ctx.rotate(pose.facing * (-0.52 + pose.animPhase * 1.15));
       }
     } else {
-      // 🐯 中华狸花 (default): 1A咏春直拳 -> 2A双爪X斩 -> 3A360°神龙扫尾 -> 4A倒挂兔子蹬鹰 -> 5A功夫烈焰飞踹!
+      // 🐯 中华狸花 (5A): 1A咏春直拳 -> 2A寸劲双掌 -> 3A神龙摆尾 -> 4A兔子蹬鹰 -> 5A旋风飞踢!
       if (atkStep === 1) {
         ctx.translate(pose.facing * atkSwing * 8 * scale, 0);
         ctx.rotate(pose.facing * atkSwing * 0.14);
       } else if (atkStep === 2) {
         ctx.translate(pose.facing * atkSwing * 12 * scale, -atkSwing * 5 * scale);
-        ctx.rotate(pose.facing * (-0.16 + pose.animPhase * 0.42));
+        ctx.rotate(pose.facing * (-0.16 + atkSwing * 0.42));
       } else if (atkStep === 3) {
         ctx.translate(0, -atkSwing * 8 * scale);
         const spinFlip = Math.cos(pose.animPhase * Math.PI * 2);
@@ -474,19 +458,47 @@ export function drawCat(
     ctx.restore();
   }
 
-  // Purple Armor-Shattering Grab Lock Aura!
+  // Soft aura behind grabbed target (typed by grabKind so every restraint feels distinct!)
   if (pose.grabbed) {
     ctx.save();
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.24)';
-    ctx.strokeStyle = '#C084FC';
-    ctx.lineWidth = 4.5;
-    ctx.shadowColor = '#A855F7';
-    ctx.shadowBlur = 16;
-    ctx.setLineDash([8, 5]);
-    ctx.beginPath();
-    ctx.ellipse(2, -24, m.bw + 18, m.bh + 18, -pose.time * 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (pose.grabKind === 'vine_bind') {
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.22)';
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, -4, m.bw + 24, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (pose.grabKind === 'water_bubble') {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.beginPath();
+      ctx.arc(0, -24, m.bw + 24, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pose.grabKind === 'suplex') {
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 4.5;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(0, -24, m.bw + 22, pose.time * 9, pose.time * 9 + Math.PI * 1.4);
+      ctx.stroke();
+    } else if (pose.grabKind === 'pharaoh_coffin') {
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.22)';
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, -4, m.bw + 22, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.22)';
+      ctx.strokeStyle = '#C084FC';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.ellipse(2, -24, m.bw + 18, m.bh + 18, -pose.time * 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -569,7 +581,7 @@ export function drawCat(
   if (
     (atkBreed === 'tabby' && atkStep === 3) ||
     (atkBreed === 'mainecoon' && atkStep === 3) ||
-    (atkBreed === 'cow' && atkStep === 3) ||
+    (atkBreed === 'cow' && atkStep === 4) ||
     (atkBreed === 'ragdoll' && atkStep === 3) ||
     (atkBreed === 'siamese' && atkStep === 3) ||
     (atkBreed === 'munchkin' && atkStep === 3) ||
@@ -616,6 +628,28 @@ export function drawCat(
       ctx.arc(m.bw + 16 + k * 10, bodyY - 8, 12 + k * 7, -0.9, 0.9);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+  if (atkBreed === 'british' && atkStep === 4) {
+    // Gleaming Royal Golden Knight Sword Blade Arc on 4A!
+    ctx.save();
+    ctx.translate(m.bw + 8, bodyY - 2);
+    ctx.rotate(-0.65 + pose.animPhase * 1.45);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.strokeStyle = '#1D1815';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(54, -4);
+    ctx.lineTo(68, 0);
+    ctx.lineTo(54, 4);
+    ctx.lineTo(0, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(-4, -14, 8, 28);
+    ctx.strokeRect(-4, -14, 8, 28);
     ctx.restore();
   }
   if (atkBreed === 'sphynx' && atkStep === 4) {
@@ -967,75 +1001,280 @@ export function drawCat(
 
   ctx.restore();
 
-  // Visible Naruto Sealing-Chain Grab Hold Animation + Live Countdown Ring!
+  // Distinct Restraint VFX Overlays (Vine Bind / Water Bubble / Suplex / Pharaoh Seal) + Countdown Gauge!
   if (pose.grabbed && !pose.stiffDingDongJi) {
     ctx.save();
-    ctx.translate(x, y - 34 * scale);
     const prog = Math.max(0.05, Math.min(1, pose.grabProgress ?? 1));
-    // Glowing X-shaped purple sealing chains wrapping tight across the grabbed cat!
-    ctx.strokeStyle = '#6B21A8';
-    ctx.lineWidth = 9 * scale;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-42 * scale, -26 * scale);
-    ctx.lineTo(42 * scale, 26 * scale);
-    ctx.moveTo(42 * scale, -26 * scale);
-    ctx.lineTo(-42 * scale, 26 * scale);
-    ctx.stroke();
-    ctx.strokeStyle = '#E879F9';
-    ctx.lineWidth = 3.8 * scale;
-    ctx.setLineDash([10 * scale, 7 * scale]);
-    ctx.lineDashOffset = -pose.time * 55;
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // Shrinking circular grab-duration countdown gauge!
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.arc(0, 0, 48 * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#C084FC';
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 48 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
-    ctx.stroke();
-    // Bold comic lock pill above head
-    ctx.fillStyle = '#3B0764';
-    ctx.strokeStyle = '#E879F9';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(-52, -74 * scale, 104, 24, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#F5D0FE';
-    ctx.font = '900 13px "Noto Sans SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('🔒 抓取锁定!', 0, -74 * scale + 16);
+    const gk = pose.grabKind ?? 'none';
+
+    if (gk === 'vine_bind') {
+      // 🌿 Grounded emerald thorny vines coiling tight around the cat + golden thorns + sprouting leaves!
+      ctx.translate(x, y - 26 * scale);
+      ctx.strokeStyle = '#14532D';
+      ctx.lineWidth = 8.5 * scale;
+      ctx.lineCap = 'round';
+      [-14, 2, 18].forEach((vy, i) => {
+        ctx.beginPath();
+        ctx.moveTo(-44 * scale, (vy + 14) * scale);
+        ctx.bezierCurveTo(-18 * scale, (vy - 18) * scale, 18 * scale, (vy + 22) * scale, 44 * scale, (vy - 10) * scale);
+        ctx.stroke();
+        ctx.strokeStyle = i === 1 ? '#4ADE80' : '#22C55E';
+        ctx.lineWidth = 3.8 * scale;
+        ctx.stroke();
+        ctx.strokeStyle = '#14532D';
+        ctx.lineWidth = 8.5 * scale;
+      });
+      // Sprouting leaves & golden thorns
+      [
+        { lx: -34, ly: -8, rot: -0.6 },
+        { lx: 30, ly: -20, rot: 0.7 },
+        { lx: -18, ly: 14, rot: -0.4 },
+        { lx: 36, ly: 8, rot: 0.5 },
+      ].forEach(({ lx, ly, rot }) => {
+        ctx.save();
+        ctx.translate(lx * scale, ly * scale);
+        ctx.rotate(rot + Math.sin(pose.time * 8 + lx) * 0.12);
+        ctx.fillStyle = '#4ADE80';
+        ctx.strokeStyle = '#14532D';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 10 * scale, 5 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+      // Emerald countdown ring
+      ctx.strokeStyle = 'rgba(20, 83, 45, 0.55)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, -6 * scale, 48 * scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, -6 * scale, 48 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.stroke();
+      ctx.fillStyle = '#14532D';
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-52, -78 * scale, 104, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#DCFCE7';
+      ctx.font = '900 13px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🌿 藤蔓缠绕!', 0, -78 * scale + 16);
+    } else if (gk === 'water_bubble') {
+      // 🫧 Translucent iridescent floating water-prison bubble sphere + rising droplets!
+      ctx.translate(x, y - 34 * scale + Math.sin(pose.time * 9) * 5 * scale);
+      const r = 56 * scale;
+      const bg = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+      bg.addColorStop(0, 'rgba(224, 242, 254, 0.38)');
+      bg.addColorStop(0.65, 'rgba(56, 189, 248, 0.28)');
+      bg.addColorStop(1, 'rgba(2, 132, 199, 0.52)');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Glossy crescent highlight & tiny rising air bubbles inside
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.36, -r * 0.34, r * 0.26, r * 0.11, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      for (let b = 0; b < 4; b++) {
+        const bx = Math.sin(pose.time * 3 + b * 2.1) * r * 0.55;
+        const by = r * 0.5 - ((pose.time * 42 + b * 28) % (r * 1.1));
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.8)';
+        ctx.beginPath();
+        ctx.arc(bx, by, (3.5 + (b % 2) * 2) * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Rotating aqua ripple arc & countdown
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.stroke();
+      ctx.fillStyle = '#0C4A6E';
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-56, -r - 30, 112, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.font = '900 12px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🫧 水牢气泡 · 可替', 0, -r - 14);
+    } else if (gk === 'suplex') {
+      // 🦁 Fierce crimson-gold overhead suplex whirl!
+      ctx.translate(x, y - 34 * scale);
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = 6 * scale;
+      ctx.beginPath();
+      ctx.arc(0, 0, 50 * scale, -Math.PI * 0.8, Math.PI * 0.2);
+      ctx.stroke();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 3 * scale;
+      ctx.beginPath();
+      ctx.arc(0, 0, 40 * scale, Math.PI * 0.1, Math.PI * 1.1);
+      ctx.stroke();
+      ctx.fillStyle = '#7F1D1D';
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-56, -78 * scale, 112, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '900 13px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🦁 霸王过肩摔!', 0, -78 * scale + 16);
+    } else if (gk === 'pharaoh_coffin') {
+      // ⚱ Golden mummy bandage ribbons + glowing lapis-gold Egyptian seal!
+      ctx.translate(x, y - 28 * scale);
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 9 * scale;
+      [-18, -2, 14].forEach((ry) => {
+        ctx.beginPath();
+        ctx.moveTo(-40 * scale, ry * scale);
+        ctx.lineTo(40 * scale, (ry + 6) * scale);
+        ctx.stroke();
+        ctx.strokeStyle = '#FDE68A';
+        ctx.lineWidth = 5 * scale;
+        ctx.stroke();
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 9 * scale;
+      });
+      // Golden Ankh sigil on chest
+      ctx.strokeStyle = '#06B6D4';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, -10 * scale, 7 * scale, 0, Math.PI * 2);
+      ctx.moveTo(0, -3 * scale);
+      ctx.lineTo(0, 14 * scale);
+      ctx.moveTo(-9 * scale, 3 * scale);
+      ctx.lineTo(9 * scale, 3 * scale);
+      ctx.stroke();
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 48 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.stroke();
+      ctx.fillStyle = '#451A03';
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-52, -78 * scale, 104, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '900 13px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚱ 法老封印!', 0, -78 * scale + 16);
+    } else {
+      ctx.translate(x, y - 34 * scale);
+      ctx.strokeStyle = '#6B21A8';
+      ctx.lineWidth = 7 * scale;
+      ctx.beginPath();
+      ctx.moveTo(-36 * scale, -22 * scale);
+      ctx.lineTo(36 * scale, 22 * scale);
+      ctx.moveTo(36 * scale, -22 * scale);
+      ctx.lineTo(-36 * scale, 22 * scale);
+      ctx.stroke();
+      ctx.strokeStyle = '#E879F9';
+      ctx.lineWidth = 3.5 * scale;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
-  // Frozen solid in crystalline ice block when hit by 秘卷·冻雪!
+  // Multi-faceted Polygonal Glacier Ice Crystal Prison (Siamese Ice Age Nova / Frost Scroll)!
   if (pose.frozenIce && !pose.stiffDingDongJi) {
     ctx.save();
     ctx.translate(x, y);
-    const iceG = ctx.createLinearGradient(-46 * scale, -82 * scale, 46 * scale, 8 * scale);
-    iceG.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
-    iceG.addColorStop(0.5, 'rgba(56, 189, 248, 0.48)');
-    iceG.addColorStop(1, 'rgba(2, 132, 199, 0.62)');
+    // Frosted mist ring at feet
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 56 * scale, 15 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Jagged hexagonal ice prism silhouette
+    const iceG = ctx.createLinearGradient(-46 * scale, -96 * scale, 48 * scale, 6 * scale);
+    iceG.addColorStop(0, 'rgba(240, 249, 255, 0.8)');
+    iceG.addColorStop(0.45, 'rgba(125, 211, 252, 0.52)');
+    iceG.addColorStop(1, 'rgba(2, 132, 199, 0.68)');
     ctx.fillStyle = iceG;
-    ctx.strokeStyle = '#0284C7';
+    ctx.strokeStyle = '#E0F2FE';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.roundRect(-48 * scale, -84 * scale, 96 * scale, 90 * scale, 10);
+    ctx.moveTo(-42 * scale, 4 * scale);
+    ctx.lineTo(-50 * scale, -44 * scale);
+    ctx.lineTo(-30 * scale, -84 * scale);
+    ctx.lineTo(-6 * scale, -100 * scale);
+    ctx.lineTo(24 * scale, -86 * scale);
+    ctx.lineTo(50 * scale, -48 * scale);
+    ctx.lineTo(42 * scale, 4 * scale);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Crisp dark crystal outer rim & inner refraction facet ridges
+    ctx.strokeStyle = '#0369A1';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-30 * scale, -84 * scale);
+    ctx.lineTo(-6 * scale, -52 * scale);
+    ctx.lineTo(24 * scale, -86 * scale);
+    ctx.moveTo(-6 * scale, -52 * scale);
+    ctx.lineTo(-6 * scale, 4 * scale);
+    ctx.stroke();
+    // Two glossy diagonal specular shine bands
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.beginPath();
+    ctx.moveTo(-32 * scale, -72 * scale);
+    ctx.lineTo(-18 * scale, -80 * scale);
+    ctx.lineTo(-38 * scale, -28 * scale);
+    ctx.lineTo(-46 * scale, -42 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(8 * scale, -78 * scale);
+    ctx.lineTo(18 * scale, -74 * scale);
+    ctx.lineTo(-10 * scale, -8 * scale);
+    ctx.lineTo(-20 * scale, -12 * scale);
+    ctx.closePath();
+    ctx.fill();
+    // Orbiting tiny frost snowflakes
+    for (let k = 0; k < 3; k++) {
+      const a = pose.time * 2.6 + (k * Math.PI * 2) / 3;
+      const sx0 = Math.cos(a) * 58 * scale;
+      const sy0 = -50 * scale + Math.sin(a * 1.4) * 22 * scale;
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx0 - 6, sy0);
+      ctx.lineTo(sx0 + 6, sy0);
+      ctx.moveTo(sx0, sy0 - 6);
+      ctx.lineTo(sx0, sy0 + 6);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#0C4A6E';
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-52, -126 * scale, 104, 24, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E0F2FE';
     ctx.font = '900 13px "Noto Sans SC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = '#1D1815';
-    ctx.strokeText('❄ 冻雪冰封!', 0, -90 * scale);
-    ctx.fillStyle = '#E0F2FE';
-    ctx.fillText('❄ 冻雪冰封!', 0, -90 * scale);
+    ctx.fillText('❄️ 极寒冰雕!', 0, -126 * scale + 16);
     ctx.restore();
   }
 

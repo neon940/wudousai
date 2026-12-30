@@ -158,6 +158,7 @@ export interface ArenaSpec {
 }
 
 export type ArenaSize = 'small' | 'normal' | 'large';
+export type GrabKind = 'none' | 'vine_bind' | 'water_bubble' | 'suplex' | 'pharaoh_coffin';
 export type GameMode = 'ai' | 'arcade' | 'chaos' | 'practice' | 'pvp' | 'online';
 export type PracticeDummyMode = 'stand' | 'sub' | 'fight';
 export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'insane';
