@@ -15,6 +15,7 @@ export interface RemoteInputPacket {
   skill2: boolean;
   skill1Slide?: boolean;
   skill2Slide?: boolean;
+  comboSkill?: boolean;
   scroll: boolean;
   sub: boolean;
   summon: boolean;
@@ -146,10 +147,12 @@ export class MultiplayerClient {
   private activeGuestId = '';
   private joinRetryTimer: number | null = null;
   private joinTimeoutTimer: number | null = null;
+  private rttTimer: number | null = null;
 
   public role: NetRole = 'none';
   public roomCode = '';
   public peerConnected = false;
+  public rttMs = 0;
   public handlers: NetEventHandlers = {};
 
   public get isCloudRelay(): boolean {
@@ -180,6 +183,19 @@ export class MultiplayerClient {
       window.clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
+    if (this.rttTimer !== null) {
+      window.clearInterval(this.rttTimer);
+      this.rttTimer = null;
+    }
+  }
+
+  private startRttProbe(): void {
+    if (this.rttTimer !== null) window.clearInterval(this.rttTimer);
+    this.rttTimer = window.setInterval(() => {
+      if (this.peerConnected && this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.send('rtt_ping', performance.now());
+      }
+    }, 2200);
   }
 
   private connect(): Promise<WebSocket> {
@@ -213,6 +229,7 @@ export class MultiplayerClient {
         window.clearTimeout(timer);
         this.transport = 'local';
         this.ws = ws;
+        this.startRttProbe();
         resolve(ws);
       };
       ws.onerror = () => {
@@ -294,6 +311,7 @@ export class MultiplayerClient {
                 this.ws.send(new Uint8Array([0xc0, 0x00]));
               }
             }, 24000);
+            this.startRttProbe();
             resolve(ws);
           }
         });
@@ -302,6 +320,8 @@ export class MultiplayerClient {
   }
 
   private consumeMqttBuffer(onConnAck: () => void): void {
+    let latestFramePayload: unknown = undefined;
+    let hasLatestFrame = false;
     while (this.rxBuf.length >= 2) {
       const header = this.rxBuf[0];
       let mult = 1;
@@ -343,11 +363,20 @@ export class MultiplayerClient {
             message?: string;
             payload?: unknown;
           };
-          this.handleCloudMessage(msg);
+          // Collapse TCP burst of queued frame snapshots -> ONLY apply the newest frame!
+          if (msg.type === 'frame') {
+            latestFramePayload = msg.payload;
+            hasLatestFrame = true;
+          } else {
+            this.handleCloudMessage(msg);
+          }
         } catch {
           // ignore malformed
         }
       }
+    }
+    if (hasLatestFrame) {
+      this.handlers.onFrameSync?.(latestFramePayload);
     }
   }
 
@@ -481,6 +510,14 @@ export class MultiplayerClient {
       case 'frame':
         this.handlers.onFrameSync?.(msg.payload);
         break;
+      case 'rtt_ping':
+        this.send('rtt_pong', msg.payload);
+        break;
+      case 'rtt_pong':
+        if (typeof msg.payload === 'number') {
+          this.rttMs = Math.max(1, Math.round(performance.now() - msg.payload));
+        }
+        break;
       case 'next_pick':
         this.handlers.onNextPick?.(msg.payload as { loadout: FighterLoadout; ready: boolean });
         break;
@@ -566,6 +603,17 @@ export class MultiplayerClient {
     } else {
       this.publishCloud({ type, payload });
     }
+  }
+
+  /**
+   * Backpressure-guarded frame broadcast! Drops a redundant frame snapshot when
+   * the WebSocket send buffer already has >4KB queued, preventing multi-second
+   * TCP/MQTT lag buildup on mobile 4G/5G networks.
+   */
+  public sendFrame(payload: unknown): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.ws.bufferedAmount > 4096) return;
+    this.send('frame', payload);
   }
 }
 

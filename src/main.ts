@@ -1532,7 +1532,8 @@ function renderBattle(): void {
   duelEngine = new DuelEngine(canvas, config, updateBattleHUD);
   duelEngine.shakeEnabled = state.shakeEnabled;
   if (state.mode === 'online' && net.role === 'host') {
-    duelEngine.onSyncFrame = (frame) => net.send('frame', frame);
+    duelEngine.netSyncInterval = net.isCloudRelay ? 1 / 20 : 1 / 30;
+    duelEngine.onSyncFrame = (frame) => net.sendFrame(frame);
   } else if (state.mode === 'online' && net.role === 'guest') {
     duelEngine.onSendGuestInput = (pkt) => net.send('input', pkt);
   }
@@ -1854,7 +1855,12 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
           ? `🎲 盲盒第 ${snap.round} 局 · BO3`
           : `第 ${snap.round} 回合 · 3猫接力`,
   );
-  set('hud-arena', snap.arena.name);
+  set(
+    'hud-arena',
+    state.mode === 'online' && net.rttMs > 0
+      ? `${snap.arena.name} · ${net.isCloudRelay ? '☁' : '📶'}${net.rttMs}ms`
+      : snap.arena.name,
+  );
 
   if (snap.arcade && snap.arcade.streak > records.bestArcadeStreak) {
     records.bestArcadeStreak = snap.arcade.streak;
@@ -1919,17 +1925,23 @@ function updateBattleHUD(snap: BattleHUDSnapshot): void {
     setW(`${prefix}-sta-fill`, (f.stamina / f.maxStamina) * 100);
 
     const pCanvas = document.getElementById(`${prefix}-portrait`) as HTMLCanvasElement | null;
-    const pCtx = pCanvas?.getContext('2d');
-    if (pCtx && pCanvas) {
-      drawCatPortrait(
-        pCtx,
-        f.appearance,
-        60,
-        prefix === 'p1' ? 1 : -1,
-        f.state,
-        f.state === 'ko',
-        performance.now() / 1000,
-      );
+    if (pCanvas) {
+      const pSig = `${f.breed.id}_${f.state}_${f.appearance.primaryColor}_${f.appearance.accessory}`;
+      if (pCanvas.dataset.sig !== pSig) {
+        pCanvas.dataset.sig = pSig;
+        const pCtx = pCanvas.getContext('2d');
+        if (pCtx) {
+          drawCatPortrait(
+            pCtx,
+            f.appearance,
+            60,
+            prefix === 'p1' ? 1 : -1,
+            f.state,
+            f.state === 'ko',
+            performance.now() / 1000,
+          );
+        }
+      }
     }
 
     const subPill = document.getElementById(`${prefix}-sub-pill`);
